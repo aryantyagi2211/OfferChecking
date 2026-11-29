@@ -1,10 +1,16 @@
 const offerText = document.getElementById("offerText");
 const homeView = document.getElementById("homeView");
 const reportView = document.getElementById("reportView");
+const profileView = document.getElementById("profileView");
+const historyView = document.getElementById("historyView");
+const savedView = document.getElementById("savedView");
 const investigatingView = document.getElementById("investigatingView");
 const resultView = document.getElementById("resultView");
 const homeTab = document.getElementById("homeTab");
 const reportTab = document.getElementById("reportTab");
+const profileTab = document.getElementById("profileTab");
+const historyTab = document.getElementById("historyTab");
+const savedTab = document.getElementById("savedTab");
 const modalBackdrop = document.getElementById("modalBackdrop");
 const howModalBackdrop = document.getElementById("howModalBackdrop");
 const howButton = document.getElementById("howButton");
@@ -12,6 +18,8 @@ const sourcesDrawer = document.getElementById("sourcesDrawer");
 const overlay = document.getElementById("overlay");
 let selectedLanguage = "simple_english";
 let currentReport = null;
+let currentReportId = null;
+let currentProfile = null;
 let activeDemoPreset = "fee";
 let attachedFile = null;
 let attachmentPreviewUrl = null;
@@ -19,6 +27,8 @@ let analysisRunning = false;
 let reportAvailable = false;
 let gmailReturnMessage = "";
 let currentGmailMessageId = null;
+const PROFILE_STORAGE_KEY = "offercheck-profile-v1";
+const REPORTS_STORAGE_KEY = "offercheck-reports-v1";
 
 const gmailErrorMessages = {
   not_configured: "Gmail isn't configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your local .env.",
@@ -62,14 +72,25 @@ const presets = {
 };
 
 function setActiveView(view) {
-  const activeView = view === "report" && reportAvailable ? "report" : "home";
-  homeView.classList.toggle("hidden", activeView !== "home");
-  reportView.classList.toggle("hidden", activeView !== "report");
-  homeTab.classList.toggle("active", activeView === "home");
-  reportTab.classList.toggle("active", activeView === "report");
+  const validViews = ["home", "report", "profile", "history", "saved"];
+  const activeView = validViews.includes(view) && (view !== "report" || reportAvailable)
+    ? view
+    : "home";
+  for (const [name, element] of Object.entries({
+    home: homeView,
+    report: reportView,
+    profile: profileView,
+    history: historyView,
+    saved: savedView
+  })) {
+    element.classList.toggle("hidden", activeView !== name);
+  }
+  document.querySelectorAll(".page-tab[data-view]").forEach(tab => {
+    const active = tab.dataset.view === activeView;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-current", active ? "page" : "false");
+  });
   reportTab.disabled = !reportAvailable;
-  homeTab.setAttribute("aria-current", activeView === "home" ? "page" : "false");
-  reportTab.setAttribute("aria-current", activeView === "report" ? "page" : "false");
 }
 
 function escapeHtml(value) {
@@ -128,6 +149,36 @@ function renderVerdict(report) {
     document.querySelector(".action-grid").scrollIntoView({ behavior: "smooth" });
   });
   document.getElementById("shareButton").addEventListener("click", shareResult);
+}
+
+function renderRelevance(report) {
+  const card = document.getElementById("relevanceCard");
+  const score = Number.isInteger(report.relevance_score)
+    ? `${report.relevance_score}/100`
+    : "Not scored";
+  const verdict = report.relevance_verdict === "PROFILE_NOT_SET"
+    ? "Profile needed"
+    : report.relevance_verdict === "STRONG_MATCH"
+      ? "Strong match"
+      : report.relevance_verdict === "POTENTIAL_MATCH"
+        ? "Potential match"
+        : "Low match";
+  const matches = [
+    ...(report.matched_roles || []),
+    ...(report.skill_matches || []).map(skill => `Skill: ${skill}`)
+  ];
+  card.innerHTML = `
+    <div class="relevance-heading">
+      <div><span class="eyebrow">PROFILE FIT</span><h2>Relevance score</h2></div>
+      <span class="relevance-score">${escapeHtml(score)}</span>
+    </div>
+    <span class="relevance-verdict">${escapeHtml(verdict)}</span>
+    <p>${escapeHtml(report.relevance_summary || "Set up your profile to assess this offer.")}</p>
+    ${matches.length ? `<div class="match-chips">${matches.map(item => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}
+    ${(report.gaps_or_flags || []).length
+      ? `<details class="relevance-gaps"><summary>Gaps and flags (${report.gaps_or_flags.length})</summary><ul>${report.gaps_or_flags.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>`
+      : ""}
+  `;
 }
 
 function renderClaims(report) {
@@ -198,6 +249,7 @@ async function showReport(file = attachedFile) {
     const body = new FormData();
     body.append("text", text);
     body.append("language", selectedLanguage);
+    body.append("profile_json", JSON.stringify(currentProfile || {}));
     if (currentGmailMessageId) body.append("gmail_message_id", currentGmailMessageId);
     for (const [field, id] of Object.entries({
       company: "companyInput",
@@ -492,8 +544,11 @@ function connectLiveSteps(jobId) {
   });
 }
 
-function renderLiveReport(report) {
+function renderLiveReport(report, shouldPersist = true) {
+  report.report_id = report.report_id || createReportId();
+  report.created_at = report.created_at || new Date().toISOString();
   currentReport = report;
+  currentReportId = report.report_id;
   reportAvailable = true;
   setActiveView("report");
   setAnalysisRunning(false);
@@ -513,19 +568,348 @@ function renderLiveReport(report) {
     : modeText;
   fallbackNote.className = `result-source-status ${report.cached_fallback || fallbackDetails.length ? "fallback" : "live"}`;
   if (!report.cached_fallback && activeDemoPreset) saveDemoReport(report);
+  const emailMetadata = report.email_metadata || {};
+  const metadataNote = document.getElementById("emailMetadataNote");
+  const metadataParts = [
+    emailMetadata.subject ? `Subject: ${emailMetadata.subject}` : "",
+    emailMetadata.sender ? `From: ${emailMetadata.sender}` : "",
+    emailMetadata.date || ""
+  ].filter(Boolean);
+  metadataNote.textContent = metadataParts.join(" · ");
+  metadataNote.classList.toggle("hidden", metadataParts.length === 0);
   investigatingView.classList.add("hidden");
   resultView.classList.remove("hidden");
   document.getElementById("highlightedOffer").innerHTML =
     highlightOffer(report.offer_text || offerText.value.trim(), report.claims);
   renderVerdict(report);
+  renderRelevance(report);
   renderClaims(report);
   renderActions(report);
+  const saveButton = document.getElementById("toggleSaveCurrentReport");
+  saveButton.classList.remove("hidden");
+  saveButton.textContent =
+    isReportSaved(currentReportId) ? "Unsave report" : "Save report";
+  if (shouldPersist && !report.cached_fallback) persistReport(report);
+}
+
+function splitList(value, separator = ",") {
+  return value.split(separator).map(item => item.trim()).filter(Boolean);
+}
+
+function parseLocalProfile() {
+  try {
+    const profile = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || "null");
+    return profile && typeof profile === "object" ? profile : null;
+  } catch (error) {
+    console.warn("Could not read the local profile", error);
+    return null;
+  }
+}
+
+function fillProfileForm(profile) {
+  const value = profile || {};
+  document.getElementById("profileName").value = value.name || "";
+  document.getElementById("profileHeadline").value = value.headline || "";
+  document.getElementById("profileRoles").value = (value.target_roles || []).join("\n");
+  document.getElementById("profileSkills").value = (value.key_skills || []).join(", ");
+  document.getElementById("profileLocations").value = (value.preferred_locations || []).join(", ");
+  document.getElementById("profileWorkMode").value = value.work_mode || "";
+  document.getElementById("profileNotes").value = value.notes || "";
+}
+
+async function loadProfile() {
+  const localProfile = parseLocalProfile();
+  try {
+    const response = await fetch("/api/profile");
+    if (!response.ok) throw new Error(`Profile request returned HTTP ${response.status}`);
+    const data = await response.json();
+    const serverProfileIsPersistent = data.stored || data.storage_mode === "local_json";
+    currentProfile = serverProfileIsPersistent && data.profile
+      ? data.profile
+      : localProfile || data.profile || {};
+  } catch (error) {
+    currentProfile = localProfile || {};
+    console.warn("Using the profile saved in this browser.", error);
+  }
+  fillProfileForm(currentProfile);
+}
+
+async function saveProfile() {
+  const button = document.getElementById("saveProfileButton");
+  const status = document.getElementById("profileStatus");
+  button.disabled = true;
+  status.textContent = "Saving profile...";
+  let localProfileSaved = true;
+  currentProfile = {
+    name: document.getElementById("profileName").value.trim(),
+    headline: document.getElementById("profileHeadline").value.trim(),
+    target_roles: splitList(document.getElementById("profileRoles").value, "\n"),
+    key_skills: splitList(document.getElementById("profileSkills").value),
+    preferred_locations: splitList(document.getElementById("profileLocations").value),
+    work_mode: document.getElementById("profileWorkMode").value,
+    notes: document.getElementById("profileNotes").value.trim()
+  };
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(currentProfile));
+  } catch (error) {
+    localProfileSaved = false;
+    console.warn("Could not store the profile in this browser", error);
+  }
+  try {
+    const response = await fetch("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(currentProfile)
+    });
+    if (!response.ok) throw new Error(`Profile storage returned HTTP ${response.status}`);
+    const result = await response.json();
+    if (result.stored) {
+      status.textContent = "Profile saved to your configured database.";
+    } else if (result.storage_mode === "local_json") {
+      status.textContent = "Profile saved to this browser and local server storage.";
+    } else if (localProfileSaved) {
+      status.textContent = "Profile saved in this browser. Configure a database for server-side sync.";
+    } else {
+      status.textContent = "Profile saved to browser storage is unavailable; configure a database for persistence.";
+    }
+  } catch (error) {
+    status.textContent = localProfileSaved
+      ? "Profile saved in this browser; server-side sync is unavailable."
+      : "Profile could not be saved. Check browser storage and server configuration.";
+    console.warn("Profile remains saved in this browser.", error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadReportLists(savedOnly = false) {
+  const container = document.getElementById(savedOnly ? "savedList" : "historyList");
+  container.replaceChildren();
+  let remoteRecords = [];
+  try {
+    const response = await fetch(`/api/reports${savedOnly ? "?saved_only=true" : ""}`);
+    if (!response.ok) throw new Error(`Report history returned HTTP ${response.status}`);
+    const data = await response.json();
+    remoteRecords = Array.isArray(data.reports) ? data.reports : [];
+  } catch (error) {
+    console.warn("Could not load reports from server storage.", error);
+  }
+  const localRecords = readLocalReports();
+  const records = new Map(remoteRecords.map(item => [item.id, item]));
+  for (const record of localRecords) {
+    if (!savedOnly || record.saved) records.set(record.id, record);
+  }
+  const sorted = [...records.values()].sort((a, b) =>
+    String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
+  if (!sorted.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-report-list";
+    empty.textContent = savedOnly ? "No saved reports yet." : "Your checked offers will appear here.";
+    container.append(empty);
+    return;
+  }
+  for (const record of sorted) {
+    const report = record.report || {};
+    const card = document.createElement("article");
+    card.className = "report-history-card";
+    const heading = document.createElement("h2");
+    heading.textContent = report.headline || "Offer check";
+    const details = document.createElement("p");
+    const verdict = verdictName(report.verdict_level || "UNVERIFIED");
+    const score = Number.isInteger(report.relevance_score)
+      ? ` · Relevance ${report.relevance_score}/100`
+      : "";
+    details.textContent = `${verdict}${score} · ${formatReportDate(record.created_at)}`;
+    const summary = document.createElement("p");
+    summary.textContent = report.summary || report.relevance_summary || "";
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+    const open = document.createElement("button");
+    open.className = "secondary-button";
+    open.type = "button";
+    open.textContent = "Open report";
+    open.addEventListener("click", () => loadHistoricalReport(record.id));
+    const save = document.createElement("button");
+    save.className = "secondary-button";
+    save.type = "button";
+    save.textContent = record.saved ? "Unsave" : "Save";
+    save.addEventListener("click", () => toggleReportSaved(record));
+    const remove = document.createElement("button");
+    remove.className = "text-button";
+    remove.type = "button";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteReport(record.id));
+    actions.append(open, save, remove);
+    card.append(heading, details, summary, actions);
+    container.append(card);
+  }
+}
+
+function formatReportDate(value) {
+  const date = new Date(value || "");
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
+}
+
+async function loadHistoricalReport(reportId) {
+  let record = readLocalReports().find(item => item.id === reportId);
+  if (!record || !record.report || !Array.isArray(record.report.sources)) {
+    try {
+      const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}`);
+      if (!response.ok) throw new Error(`Could not load report (HTTP ${response.status})`);
+      record = await response.json();
+    } catch (error) {
+      window.alert("Could not load this report. It may only be available in another browser.");
+      console.warn(error);
+      return;
+    }
+  }
+  const report = record.report;
+  report.report_id = record.id;
+  report.created_at = record.created_at;
+  renderLiveReport(report, false);
+  setActiveView("report");
+}
+
+async function toggleReportSaved(record) {
+  const reports = readLocalReports();
+  const local = reports.find(item => item.id === record.id);
+  const saved = !(local ? local.saved : record.saved);
+  if (local) local.saved = saved;
+  else reports.unshift({ ...record, saved });
+  writeLocalReports(reports);
+  try {
+    const response = await fetch(`/api/reports/${encodeURIComponent(record.id)}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        saved,
+        report: (local || record).report && (local || record).report.sources
+          ? (local || record).report
+          : null,
+        created_at: record.created_at
+      })
+    });
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Could not update saved report (HTTP ${response.status})`);
+    }
+  } catch (error) {
+    console.warn("Saved status updated in this browser; server sync is unavailable.", error);
+  }
+  if (currentReportId === record.id) {
+    document.getElementById("toggleSaveCurrentReport").textContent = saved ? "Unsave report" : "Save report";
+  }
+  await loadReportLists(savedTab.classList.contains("active"));
+}
+
+async function saveCurrentReport() {
+  if (!currentReport || !currentReportId) return;
+  await toggleReportSaved({
+    id: currentReportId,
+    saved: isReportSaved(currentReportId),
+    created_at: currentReport.created_at,
+    report: currentReport
+  });
+}
+
+async function deleteReport(reportId) {
+  writeLocalReports(readLocalReports().filter(item => item.id !== reportId));
+  try {
+    const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}`, { method: "DELETE" });
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Could not delete report (HTTP ${response.status})`);
+    }
+  } catch (error) {
+    console.warn("Report deleted from this browser; remote delete is unavailable.", error);
+  }
+  await loadReportLists(savedTab.classList.contains("active"));
+}
+
+async function clearReportHistory() {
+  if (!window.confirm("Delete all report history, including saved reports, from this browser?")) return;
+  writeLocalReports([]);
+  try {
+    const response = await fetch("/api/reports", { method: "DELETE" });
+    if (!response.ok) throw new Error(`Could not clear server report history (HTTP ${response.status})`);
+  } catch (error) {
+    console.warn("Local report history cleared; remote storage may still contain reports.", error);
+  }
+  await loadReportLists(false);
+}
+
+function createReportId() {
+  return window.crypto && typeof window.crypto.randomUUID === "function"
+    ? window.crypto.randomUUID()
+    : `report-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function readLocalReports() {
+  try {
+    const reports = JSON.parse(localStorage.getItem(REPORTS_STORAGE_KEY) || "[]");
+    return Array.isArray(reports) ? reports : [];
+  } catch (error) {
+    console.warn("Could not read local report history", error);
+    return [];
+  }
+}
+
+function writeLocalReports(reports) {
+  try {
+    localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(reports.slice(0, 60)));
+    return true;
+  } catch (error) {
+    console.warn("Could not save report history in this browser", error);
+    return false;
+  }
+}
+
+function isReportSaved(reportId) {
+  return readLocalReports().some(item => item.id === reportId && item.saved);
+}
+
+async function persistReport(report) {
+  const status = document.getElementById("reportStorageStatus");
+  const record = {
+    id: report.report_id,
+    saved: isReportSaved(report.report_id),
+    created_at: report.created_at,
+    report
+  };
+  const reports = readLocalReports().filter(item => item.id !== record.id);
+  const localSaved = writeLocalReports([record, ...reports]);
+  status.textContent = localSaved ? "Report saved in this browser." : "";
+  try {
+    const response = await fetch(`/api/reports/${encodeURIComponent(record.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(record)
+    });
+    if (!response.ok) throw new Error(`Report storage returned HTTP ${response.status}`);
+    const result = await response.json();
+    if (result.stored) {
+      status.textContent = "Report saved in this browser and your configured database.";
+    } else if (result.storage_mode === "local_json") {
+      status.textContent = "Report saved in this browser and local server storage.";
+    } else if (!localSaved) {
+      status.textContent = "Report could not be saved. Check browser storage and server configuration.";
+    }
+  } catch (error) {
+    status.textContent = localSaved
+      ? "Report saved in this browser; server-side sync is unavailable."
+      : "Report could not be saved. Check browser storage and server configuration.";
+    console.warn("Report persistence failed.", error);
+  }
 }
 
 function demoCacheKey() {
-  return activeDemoPreset
-    ? `offercheck-demo-report:${activeDemoPreset}:${selectedLanguage}`
-    : null;
+  if (!activeDemoPreset) return null;
+  const profileKey = JSON.stringify(currentProfile || {});
+  let hash = 2166136261;
+  for (let index = 0; index < profileKey.length; index += 1) {
+    hash ^= profileKey.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `offercheck-demo-report:${activeDemoPreset}:${selectedLanguage}:${(hash >>> 0).toString(16)}`;
 }
 
 function saveDemoReport(report) {
@@ -550,7 +934,7 @@ function showCachedDemoFallback(message) {
   try {
     const cached = JSON.parse(localStorage.getItem(key) || "null");
     if (!cached || cached.offerText !== offerText.value.trim()) return false;
-    renderLiveReport({ ...cached.report, cached_fallback: true });
+    renderLiveReport({ ...cached.report, cached_fallback: true }, false);
     return true;
   } catch (error) {
     console.warn("Could not load the cached demo report", error);
@@ -629,6 +1013,22 @@ document.getElementById("brandButton").addEventListener("click", () => {
 });
 homeTab.addEventListener("click", () => setActiveView("home"));
 reportTab.addEventListener("click", () => setActiveView("report"));
+profileTab.addEventListener("click", () => {
+  setActiveView("profile");
+  loadProfile();
+});
+historyTab.addEventListener("click", () => {
+  setActiveView("history");
+  loadReportLists(false);
+});
+savedTab.addEventListener("click", () => {
+  setActiveView("saved");
+  loadReportLists(true);
+});
+document.getElementById("saveProfileButton").addEventListener("click", saveProfile);
+document.getElementById("toggleSaveCurrentReport").addEventListener("click", saveCurrentReport);
+document.getElementById("clearHistoryButton").addEventListener("click", clearReportHistory);
+loadProfile();
 
 function openModal(tab = "upload") {
   modalBackdrop.classList.remove("hidden");
@@ -784,6 +1184,9 @@ async function loadGmailMessages() {
   try {
     const response = await fetch("/api/gmail/messages");
     if (response.status === 401) {
+      const disconnected = await fetch("/api/gmail/disconnect", { method: "POST" });
+      if (!disconnected.ok) throw new Error("Gmail authorization expired. Disconnect and reconnect Gmail.");
+      gmailReturnMessage = "Your Gmail session expired. Connect again to continue.";
       await refreshGmailStatus();
       return;
     }

@@ -19,8 +19,11 @@
         <span class="live-pill">Live You.com citations</span>
       </div>
       <nav class="page-nav" aria-label="Main navigation">
-        <button class="page-tab active" id="homeTab" type="button" aria-controls="homeView" aria-current="page">Home</button>
-        <button class="page-tab" id="reportTab" type="button" aria-controls="reportView" aria-current="false" disabled>Report</button>
+        <button class="page-tab active" id="homeTab" type="button" data-view="home" aria-controls="homeView" aria-current="page">Home</button>
+        <button class="page-tab" id="reportTab" type="button" data-view="report" aria-controls="reportView" aria-current="false" disabled>Report</button>
+        <button class="page-tab" id="profileTab" type="button" data-view="profile" aria-controls="profileView" aria-current="false">Profile</button>
+        <button class="page-tab" id="historyTab" type="button" data-view="history" aria-controls="historyView" aria-current="false">History</button>
+        <button class="page-tab" id="savedTab" type="button" data-view="saved" aria-controls="savedView" aria-current="false">Saved</button>
       </nav>
       <div class="header-actions">
         <button class="text-button" id="howButton" type="button" aria-haspopup="dialog" aria-controls="howModal" aria-expanded="false">
@@ -186,7 +189,9 @@
             <h1>Your report</h1>
             <p>Review the findings, sources, and recommended next steps.</p>
           </div>
+          <button class="secondary-button hidden" id="toggleSaveCurrentReport" type="button">Save report</button>
         </div>
+        <p class="workspace-status" id="reportStorageStatus" role="status" aria-live="polite"></p>
 
       <section class="investigating-view hidden" id="investigatingView">
         <div class="investigation-layout">
@@ -203,8 +208,12 @@
       </section>
 
       <section class="result-view hidden" id="resultView">
-        <div id="verdictCard" class="verdict-card"></div>
+        <div class="analysis-summary-grid">
+          <div id="verdictCard" class="verdict-card"></div>
+          <article id="relevanceCard" class="card relevance-card"></article>
+        </div>
         <p class="result-source-status" id="demoFallbackNote" role="status"></p>
+        <p class="email-metadata-note hidden" id="emailMetadataNote"></p>
 
         <div class="result-layout">
           <article class="card offer-card">
@@ -234,6 +243,54 @@
           </article>
         </div>
       </section>
+      </section>
+
+      <section class="workspace-view hidden" id="profileView" aria-label="User profile">
+        <div class="report-page-heading">
+          <div>
+            <span class="eyebrow">PERSONALIZE YOUR CHECKS</span>
+            <h1>Your profile</h1>
+            <p>Set target roles and skills to see how closely each offer matches.</p>
+          </div>
+        </div>
+        <div class="card profile-card">
+          <div class="profile-fields">
+            <label>Name <input id="profileName" maxlength="100" autocomplete="name" placeholder="Your name"></label>
+            <label>Headline <input id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student"></label>
+            <label>Target roles <textarea id="profileRoles" rows="4" placeholder="One role per line&#10;Data analyst&#10;Product analyst"></textarea></label>
+            <label>Key skills <input id="profileSkills" placeholder="Python, SQL, analytics"></label>
+            <label>Preferred locations <input id="profileLocations" placeholder="Bengaluru, Remote"></label>
+            <label>Preferred work mode
+              <select id="profileWorkMode">
+                <option value="">No preference</option>
+                <option value="Remote">Remote</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="On-site">On-site</option>
+              </select>
+            </label>
+            <label class="profile-wide">Notes <textarea id="profileNotes" rows="3" maxlength="2000" placeholder="Optional context about the roles you want"></textarea></label>
+          </div>
+          <div class="profile-footer">
+            <p class="card-note">Profile and reports stay in this browser unless you configure shared database storage. Avoid shared devices.</p>
+            <button class="primary-button" id="saveProfileButton" type="button">Save profile</button>
+          </div>
+          <p class="workspace-status" id="profileStatus" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="workspace-view hidden" id="historyView" aria-label="Report history">
+        <div class="report-page-heading">
+          <div><span class="eyebrow">YOUR CHECKS</span><h1>Report history</h1><p>Past offer checks saved on this browser.</p></div>
+          <button class="secondary-button" id="clearHistoryButton" type="button">Clear history</button>
+        </div>
+        <div class="report-list" id="historyList"></div>
+      </section>
+
+      <section class="workspace-view hidden" id="savedView" aria-label="Saved reports">
+        <div class="report-page-heading">
+          <div><span class="eyebrow">BOOKMARKED CHECKS</span><h1>Saved reports</h1><p>Reports you chose to keep for later.</p></div>
+        </div>
+        <div class="report-list" id="savedList"></div>
       </section>
     </main>
 

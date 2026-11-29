@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
 if __package__:
@@ -33,7 +33,9 @@ if __package__:
         validate_offer_text,
     )
     from .report import compose_report
+    from .relevance import score_relevance
     from .rule_engine import build_findings
+    from . import user_storage
 else:
     from evidence import process_evidence
     from email_headers import email_header_flags
@@ -50,7 +52,9 @@ else:
         validate_offer_text,
     )
     from report import compose_report
+    from relevance import score_relevance
     from rule_engine import build_findings
+    import user_storage
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +66,10 @@ def ensure_session_secret() -> None:
     if os.getenv("SESSION_SECRET", "").strip():
         return
     secret = secrets.token_urlsafe(48)
+    if os.getenv("VERCEL"):
+        os.environ["SESSION_SECRET"] = secret
+        os.environ["_OFFERCHECK_EPHEMERAL_SESSION_SECRET"] = "1"
+        return
     contents = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
     with ENV_FILE.open("a", encoding="utf-8", newline="") as env_file:
         if contents and not contents.endswith(("\n", "\r")):
@@ -75,13 +83,257 @@ ensure_session_secret()
 app = FastAPI(title="OfferCheck")
 app.include_router(gmail_router)
 FRONTEND_ROOT = PROJECT_ROOT / "frontend"
+PROFILE_COOKIE_SECURE = os.getenv("VERCEL", "").lower() == "1"
+STABLE_SESSION_SECRET = os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") != "1"
 
 
 class AnalyzeResponse(BaseModel):
     job_id: str
 
 
+class UserProfile(BaseModel):
+    name: str = Field(default="", max_length=100)
+    headline: str = Field(default="", max_length=180)
+    target_roles: list[str] = Field(default_factory=list, max_length=10)
+    key_skills: list[str] = Field(default_factory=list, max_length=30)
+    preferred_locations: list[str] = Field(default_factory=list, max_length=20)
+    work_mode: str = Field(default="", max_length=50)
+    notes: str = Field(default="", max_length=2000)
+
+
+class ReportSaveRequest(BaseModel):
+    report: dict | None = None
+    saved: bool = False
+    created_at: str | None = None
+
+
+@app.middleware("http")
+async def identify_browser(request: Request, call_next):
+    identity = user_storage.user_id_from_cookie(
+        request.cookies.get(user_storage.IDENTITY_COOKIE)
+    )
+    cookie_value = None
+    if identity is None:
+        identity, cookie_value = user_storage.new_user_identity()
+    request.state.user_id = identity
+    response = await call_next(request)
+    if cookie_value:
+        response.set_cookie(
+            user_storage.IDENTITY_COOKIE,
+            cookie_value,
+            max_age=user_storage.USER_ID_TTL_SECONDS,
+            httponly=True,
+            secure=PROFILE_COOKIE_SECURE or request.url.scheme == "https",
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
 jobs: dict[str, dict] = {}
+
+
+def _storage_error(error: RuntimeError) -> HTTPException:
+    return HTTPException(status_code=503, detail=str(error))
+
+
+def _remote_storage_enabled() -> bool:
+    if not STABLE_SESSION_SECRET:
+        return False
+    try:
+        return user_storage.has_remote_storage()
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+
+
+def _storage_mode() -> str:
+    if not STABLE_SESSION_SECRET:
+        return "browser_local_storage"
+    try:
+        return user_storage.storage_mode()
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+
+
+@app.get("/api/profile")
+def read_profile(request: Request):
+    try:
+        profile = (
+            user_storage.get_profile(request.state.user_id)
+            if STABLE_SESSION_SECRET
+            else None
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    return {
+        "profile": profile or UserProfile().model_dump(),
+        "stored": _remote_storage_enabled(),
+        "storage_mode": _storage_mode(),
+    }
+
+
+@app.put("/api/profile")
+def update_profile(profile: UserProfile, request: Request):
+    payload = profile.model_dump()
+    if STABLE_SESSION_SECRET:
+        try:
+            user_storage.put_profile(request.state.user_id, payload)
+        except RuntimeError as error:
+            raise _storage_error(error) from error
+    return {
+        "profile": payload,
+        "stored": _remote_storage_enabled(),
+        "storage_mode": _storage_mode(),
+    }
+
+
+@app.get("/api/reports")
+def list_saved_reports(request: Request, saved_only: bool = False):
+    try:
+        records = (
+            user_storage.list_reports(request.state.user_id, saved_only)
+            if STABLE_SESSION_SECRET
+            else []
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    return {
+        "reports": [
+            {
+                "id": record["id"],
+                "saved": record["saved"],
+                "created_at": record["created_at"],
+                "report": {
+                    "headline": record["report"].get("headline", ""),
+                    "summary": record["report"].get("summary", ""),
+                    "verdict_level": record["report"].get("verdict_level", "UNVERIFIED"),
+                    "relevance_score": record["report"].get("relevance_score"),
+                    "company": record["report"].get("company", ""),
+                },
+            }
+            for record in records
+        ],
+        "stored": _remote_storage_enabled(),
+        "storage_mode": _storage_mode(),
+    }
+
+
+@app.delete("/api/reports")
+def clear_saved_reports(request: Request):
+    try:
+        deleted = (
+            user_storage.clear_reports(request.state.user_id)
+            if STABLE_SESSION_SECRET
+            else 0
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    return {"deleted": deleted}
+
+
+@app.get("/api/reports/{report_id}")
+def read_saved_report(report_id: str, request: Request):
+    try:
+        record = (
+            user_storage.get_report(request.state.user_id, report_id)
+            if STABLE_SESSION_SECRET
+            else None
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    if record is None:
+        raise HTTPException(status_code=404, detail="Saved report was not found.")
+    return record
+
+
+@app.put("/api/reports/{report_id}")
+def save_report_payload(report_id: str, payload: ReportSaveRequest, request: Request):
+    if payload.report is None:
+        raise HTTPException(status_code=422, detail="A full report payload is required.")
+    if not STABLE_SESSION_SECRET:
+        return {
+            "id": report_id,
+            "saved": payload.saved,
+            "stored": False,
+            "storage_mode": _storage_mode(),
+        }
+    try:
+        record = user_storage.put_report(
+            request.state.user_id,
+            report_id,
+            payload.report,
+            payload.saved,
+            payload.created_at,
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    return {
+        "id": record["id"],
+        "saved": record["saved"],
+        "stored": _remote_storage_enabled(),
+        "storage_mode": _storage_mode(),
+    }
+
+
+@app.post("/api/reports/{report_id}/save")
+def toggle_saved_report(report_id: str, payload: ReportSaveRequest, request: Request):
+    if not STABLE_SESSION_SECRET:
+        return {
+            "id": report_id,
+            "saved": payload.saved,
+            "stored": False,
+            "storage_mode": _storage_mode(),
+        }
+    try:
+        record = (
+            user_storage.put_report(
+                request.state.user_id,
+                report_id,
+                payload.report,
+                payload.saved,
+                payload.created_at,
+            )
+            if payload.report is not None
+            else user_storage.set_report_saved(
+                request.state.user_id,
+                report_id,
+                payload.saved,
+            )
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    if record is not None:
+        try:
+            record = user_storage.set_report_saved(
+                request.state.user_id,
+                report_id,
+                payload.saved,
+            )
+        except RuntimeError as error:
+            raise _storage_error(error) from error
+    if record is None:
+        raise HTTPException(status_code=404, detail="Saved report was not found.")
+    return {
+        "id": record["id"],
+        "saved": record["saved"],
+        "stored": _remote_storage_enabled(),
+        "storage_mode": _storage_mode(),
+    }
+
+
+@app.delete("/api/reports/{report_id}")
+def remove_saved_report(report_id: str, request: Request):
+    try:
+        deleted = (
+            user_storage.delete_report(request.state.user_id, report_id)
+            if STABLE_SESSION_SECRET
+            else False
+        )
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Saved report was not found.")
+    return {"deleted": True}
 
 
 def supported_upload(content_type: str, filename: str) -> bool:
@@ -159,6 +411,7 @@ async def analyze(
     domain: str | None = Form(default=None),
     language: Literal["simple_english", "hinglish"] = Form(default="simple_english"),
     gmail_message_id: str | None = Form(default=None),
+    profile_json: str = Form(default=""),
     file: UploadFile | None = File(default=None),
 ):
     file_payload = None
@@ -185,6 +438,21 @@ async def analyze(
         if not gmail_session_id:
             raise HTTPException(status_code=401, detail="Connect Gmail again to analyze that message.")
 
+    if profile_json.strip():
+        try:
+            profile = UserProfile.model_validate_json(profile_json).model_dump()
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Profile data is invalid.") from error
+    else:
+        try:
+            profile = (
+                user_storage.get_profile(request.state.user_id)
+                if STABLE_SESSION_SECRET
+                else None
+            ) or UserProfile().model_dump()
+        except RuntimeError as error:
+            raise _storage_error(error) from error
+
     job_id = uuid.uuid4().hex
     jobs[job_id] = {
         "text": text,
@@ -199,6 +467,7 @@ async def analyze(
         "language": language,
         "gmail_message_id": gmail_message_id,
         "gmail_session_id": gmail_session_id,
+        "profile": profile,
     }
     return AnalyzeResponse(job_id=job_id)
 
@@ -226,10 +495,12 @@ async def stream(job_id: str):
             })
             offer_text = job["text"]
             file_flags: list[str] = []
+            email_metadata: dict[str, str] = {}
             if job["gmail_message_id"]:
                 offer_text, gmail_flags = await load_gmail_offer_text(
                     job["gmail_session_id"],
                     job["gmail_message_id"],
+                    email_metadata,
                 )
                 file_flags.extend(gmail_flags)
             if has_file:
@@ -296,6 +567,15 @@ async def stream(job_id: str):
             )
             report["evidence_mode"] = "live"
             report["demo_fallback"] = used_demo_fallback
+            report.update(score_relevance(job["profile"], offer.role, offer_text))
+            report["profile_snapshot"] = {
+                field: job["profile"].get(field, [])
+                for field in ("target_roles", "key_skills", "preferred_locations")
+            }
+            report["profile_snapshot"]["work_mode"] = job["profile"].get("work_mode", "")
+            if email_metadata:
+                report["email_metadata"] = email_metadata
+                report["email_checks"] = file_flags
             yield encode({
                 "type": "step",
                 "id": "writing",

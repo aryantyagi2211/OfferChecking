@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
@@ -67,8 +68,9 @@ EMAIL_FOOTER = re.compile(
     re.IGNORECASE,
 )
 GMAIL_SEARCH_QUERY = (
-    'newer_than:30d {offer internship job hiring hired interview selected stipend '
-    'freelance contract onboarding "appointment letter" recruiter} '
+    'newer_than:45d {"offer letter" "internship offer" appointment CTC stipend '
+    'compensation selected selection onboarding recruiter HR "hiring manager" '
+    'interview freelance contract} -unsubscribe -newsletter -digest -"job alert" '
     '-category:promotions -category:social'
 )
 JOB_CONTEXT = re.compile(
@@ -95,10 +97,11 @@ class GmailSession:
 
 
 sessions: dict[str, GmailSession] = {}
-pending_states: dict[str, float] = {}
 
 
 def _session_secret() -> bytes | None:
+    if os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") == "1":
+        return None
     value = os.getenv("SESSION_SECRET", "").strip()
     return value.encode("utf-8") if value else None
 
@@ -159,22 +162,55 @@ def _signature(value: str, secret: bytes) -> str:
     return _b64encode(digest)
 
 
-def _create_state(secret: bytes) -> str:
-    now = time.time()
-    for state, expires_at in list(pending_states.items()):
-        if expires_at <= now:
-            pending_states.pop(state, None)
+def _session_fernet(secret: bytes) -> Fernet:
+    key = hashlib.sha256(b"offercheck-gmail-cookie-v1:" + secret).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
 
-    payload = f"{int(now)}.{secrets.token_urlsafe(24)}"
-    state = f"{_b64encode(payload.encode('utf-8'))}.{_signature(payload, secret)}"
-    pending_states[state] = now + STATE_TTL_SECONDS
-    return state
+
+def _encode_session_cookie(session: GmailSession, secret: bytes | None = None) -> str:
+    secret = secret or _session_secret()
+    if not secret:
+        raise RuntimeError("SESSION_SECRET is not configured.")
+    payload = json.dumps({
+        "access_token": session.access_token,
+        "refresh_token": session.refresh_token,
+        "expires_at": session.expires_at,
+    }, separators=(",", ":")).encode("utf-8")
+    return _session_fernet(secret).encrypt(payload).decode("ascii")
+
+
+def _decode_session_cookie(cookie_value: str | None) -> GmailSession | None:
+    secret = _session_secret()
+    if not secret or not cookie_value:
+        return None
+    try:
+        payload = _session_fernet(secret).decrypt(
+            cookie_value.encode("ascii"),
+            ttl=SESSION_TTL_SECONDS,
+        )
+        data = json.loads(payload)
+        if not isinstance(data, dict):
+            return None
+        access_token = data.get("access_token", "")
+        refresh_token = data.get("refresh_token")
+        expires_at = data.get("expires_at", 0)
+        if not isinstance(access_token, str) or not isinstance(expires_at, (int, float)):
+            return None
+        if refresh_token is not None and not isinstance(refresh_token, str):
+            return None
+        if not access_token and not refresh_token:
+            return None
+        return GmailSession(access_token, refresh_token, float(expires_at))
+    except (InvalidToken, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def _create_state(secret: bytes) -> str:
+    payload = f"{int(time.time())}.{secrets.token_urlsafe(24)}"
+    return f"{_b64encode(payload.encode('utf-8'))}.{_signature(payload, secret)}"
 
 
 def _consume_state(state: str, secret: bytes) -> bool:
-    expires_at = pending_states.pop(state, None)
-    if expires_at is None or expires_at <= time.time():
-        return False
     try:
         payload_part, supplied_signature = state.split(".", 1)
         payload = _b64decode(payload_part).decode("utf-8")
@@ -188,16 +224,14 @@ def _consume_state(state: str, secret: bytes) -> bool:
 
 
 def _session_id_from_cookie(cookie_value: str | None) -> str | None:
-    secret = _session_secret()
-    if not secret or not cookie_value:
+    if not cookie_value:
         return None
-    try:
-        session_id, supplied_signature = cookie_value.rsplit(".", 1)
-    except ValueError:
+    session = sessions.get(cookie_value) or _decode_session_cookie(cookie_value)
+    if session is None:
         return None
-    if not hmac.compare_digest(supplied_signature, _signature(session_id, secret)):
-        return None
-    return session_id if session_id in sessions else None
+    if session.refresh_token or session.expires_at > time.time():
+        return cookie_value
+    return None
 
 
 def gmail_session_id_from_request(request: Request) -> str | None:
@@ -215,6 +249,8 @@ def _clear_session_cookie(response: Response) -> None:
         SESSION_COOKIE,
         path="/",
         httponly=True,
+        secure=os.getenv("VERCEL", "").lower() in {"1", "true"}
+        or os.getenv("GOOGLE_REDIRECT_URI", "").lower().startswith("https://"),
         samesite="lax",
     )
 
@@ -305,16 +341,20 @@ async def google_oauth_callback(
     if not isinstance(access_token, str) or not access_token:
         return _redirect_error("token_exchange_failed")
 
-    session_id = secrets.token_urlsafe(32)
-    sessions[session_id] = GmailSession(
+    session = GmailSession(
         access_token=access_token,
         refresh_token=token_data.get("refresh_token"),
         expires_at=time.time() + int(token_data.get("expires_in", 3600)),
     )
+    try:
+        session_cookie = _encode_session_cookie(session, secret)
+    except RuntimeError:
+        return _redirect_error("session_secret_missing")
+    sessions[session_cookie] = session
     response = RedirectResponse("/", status_code=303)
     response.set_cookie(
         SESSION_COOKIE,
-        f"{session_id}.{_signature(session_id, secret)}",
+        session_cookie,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
         secure=redirect_uri.lower().startswith("https://"),
@@ -329,12 +369,22 @@ async def google_oauth_callback(
 async def gmail_status(request: Request):
     client_id, client_secret, _ = _oauth_config()
     configured = bool(client_id and client_secret and _session_secret())
-    session_id = _session_id_from_cookie(request.cookies.get(SESSION_COOKIE))
-    return {"configured": configured, "connected": session_id is not None}
+    session_cookie = request.cookies.get(SESSION_COOKIE)
+    return {"configured": configured, "connected": _session_id_from_cookie(session_cookie) is not None}
+
+
+def _session_for_cookie(session_id: str) -> GmailSession | None:
+    session = sessions.get(session_id)
+    if session is not None:
+        return session
+    session = _decode_session_cookie(session_id)
+    if session is not None:
+        sessions[session_id] = session
+    return session
 
 
 async def _refresh_access_token(session_id: str) -> GmailSession:
-    session = sessions.get(session_id)
+    session = _session_for_cookie(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Connect Gmail to view your messages.")
     if session.expires_at > time.time() + 30:
@@ -436,7 +486,7 @@ async def _gmail_api_get(session_id: str, path: str, params: dict[str, str] | No
 
 
 async def _refresh_access_token_after_unauthorized(session_id: str) -> GmailSession:
-    session = sessions.get(session_id)
+    session = _session_for_cookie(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Connect Gmail to view your messages.")
     session.expires_at = 0
@@ -655,7 +705,11 @@ def _internal_date(message: dict[str, Any]) -> int:
         return 0
 
 
-async def load_gmail_offer_text(session_id: str, message_id: str) -> tuple[str, list[str]]:
+async def load_gmail_offer_text(
+    session_id: str,
+    message_id: str,
+    metadata: dict[str, str] | None = None,
+) -> tuple[str, list[str]]:
     message = await _gmail_api_get(
         session_id,
         f"messages/{quote(message_id, safe='')}",
@@ -664,6 +718,12 @@ async def load_gmail_offer_text(session_id: str, message_id: str) -> tuple[str, 
     payload = message.get("payload", {})
     headers = _header_map(payload.get("headers", []))
     parsed = _email_message(message)
+    if metadata is not None:
+        metadata.update({
+            "sender": parsed["sender"],
+            "subject": parsed["subject"],
+            "date": parsed["date"],
+        })
     return parsed["offer_text"], email_header_flags(headers)
 
 

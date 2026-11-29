@@ -3,11 +3,13 @@ import base64
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+from starlette.responses import Response
 
 import app as app_module
 import gmail_oauth
@@ -25,6 +27,25 @@ def check_session_secret_setup():
         assert len(generated) >= 60
         assert lines[0] == "GEMINI_API_KEY=preserve-me"
         assert lines[-1] == f"SESSION_SECRET={generated}"
+
+
+def check_vercel_session_secret_is_not_written_to_repo():
+    with tempfile.TemporaryDirectory() as directory:
+        env_file = Path(directory) / ".env"
+        with (
+            patch.object(app_module, "ENV_FILE", env_file),
+            patch.dict(os.environ, {
+                "SESSION_SECRET": "",
+                "VERCEL": "1",
+                "_OFFERCHECK_EPHEMERAL_SESSION_SECRET": "",
+            }),
+        ):
+            app_module.ensure_session_secret()
+            generated = os.environ["SESSION_SECRET"]
+            assert len(generated) >= 60
+            assert os.environ["_OFFERCHECK_EPHEMERAL_SESSION_SECRET"] == "1"
+            assert not env_file.exists()
+            assert gmail_oauth._session_secret() is None
 
 
 def _encoded_body(text: str) -> str:
@@ -132,6 +153,38 @@ def check_google_oauth_config_file_lookup():
                 )
 
 
+def check_gmail_cookie_survives_cold_start():
+    secret = b"stable-test-session-secret"
+    session = gmail_oauth.GmailSession(
+        access_token="test-access-token",
+        refresh_token="test-refresh-token",
+        expires_at=1900000000,
+    )
+    cookie = gmail_oauth._encode_session_cookie(session, secret)
+    assert "test-access-token" not in cookie
+    assert "test-refresh-token" not in cookie
+    with patch.dict(os.environ, {"SESSION_SECRET": secret.decode("utf-8")}):
+        gmail_oauth.sessions.clear()
+        assert gmail_oauth._session_id_from_cookie(cookie) == cookie
+        decoded = gmail_oauth._session_for_cookie(cookie)
+        assert decoded == session
+        assert cookie in gmail_oauth.sessions
+        tampered = cookie[:-1] + ("A" if cookie[-1] != "A" else "B")
+        assert gmail_oauth._session_id_from_cookie(tampered) is None
+        expired_cookie = gmail_oauth._encode_session_cookie(
+            gmail_oauth.GmailSession("expired-token", None, time.time() - 1),
+            secret,
+        )
+        assert gmail_oauth._session_id_from_cookie(expired_cookie) is None
+
+
+def check_gmail_cookie_clears_securely_on_vercel():
+    with patch.dict(os.environ, {"VERCEL": "1", "GOOGLE_REDIRECT_URI": ""}):
+        response = Response()
+        gmail_oauth._clear_session_cookie(response)
+    assert "secure" in response.headers["set-cookie"].lower()
+
+
 class FakeGoogleClient:
     candidate_mode = "paged"
 
@@ -172,6 +225,11 @@ class FakeGoogleClient:
         if url.endswith("/messages"):
             assert params["maxResults"] == "25"
             assert "freelance" in params["q"]
+            assert '"offer letter"' in params["q"]
+            assert "CTC" in params["q"]
+            assert "-unsubscribe" in params["q"]
+            assert "-newsletter" in params["q"]
+            assert "-digest" in params["q"]
             assert "-category:promotions" in params["q"]
             assert "-category:social" in params["q"]
             if self.candidate_mode == "empty":
@@ -254,7 +312,10 @@ class FakeGoogleClient:
 
 async def run_gmail_oauth_checks():
     check_session_secret_setup()
+    check_vercel_session_secret_is_not_written_to_repo()
     check_google_oauth_config_file_lookup()
+    check_gmail_cookie_survives_cold_start()
+    check_gmail_cookie_clears_securely_on_vercel()
     test_config = {
         "SESSION_SECRET": "test-session-secret",
         "GOOGLE_CLIENT_ID": "test-client-id",
@@ -262,7 +323,6 @@ async def run_gmail_oauth_checks():
         "GOOGLE_REDIRECT_URI": gmail_oauth.DEFAULT_REDIRECT_URI,
     }
     gmail_oauth.sessions.clear()
-    gmail_oauth.pending_states.clear()
     transport = httpx.ASGITransport(app=app_module.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         with patch.dict(os.environ, test_config):
@@ -284,9 +344,13 @@ async def run_gmail_oauth_checks():
                 )
                 assert callback.status_code == 303
                 assert callback.headers["location"] == "/"
-                assert "httponly" in callback.headers["set-cookie"].lower()
+                session_cookie_header = callback.headers["set-cookie"].lower()
+                assert "httponly" in session_cookie_header
+                assert "samesite=lax" in session_cookie_header
+                assert "secure" not in session_cookie_header
                 assert client.cookies.get(gmail_oauth.SESSION_COOKIE)
 
+                gmail_oauth.sessions.clear()
                 status = await client.get("/api/gmail/status")
                 assert status.json() == {"configured": True, "connected": True}
 
@@ -322,9 +386,11 @@ async def run_gmail_oauth_checks():
                 refreshed = await client.get("/api/gmail/messages")
                 assert refreshed.status_code == 200
                 assert gmail_oauth.sessions[session_id].access_token == "refreshed-access-token"
+                metadata = {}
                 offer_text, header_flags = await gmail_oauth.load_gmail_offer_text(
                     session_id,
                     "message-1",
+                    metadata,
                 )
                 assert "Stipend: Rs 12,000" in offer_text
                 assert offer_text.startswith(
@@ -333,6 +399,11 @@ async def run_gmail_oauth_checks():
                 )
                 assert "Date:" not in offer_text
                 assert header_flags == ["Reply-To does not match From", "DKIM failed"]
+                assert metadata == {
+                    "sender": "Recruiter <jobs@example.org>",
+                    "subject": "Internship offer",
+                    "date": "Sat, 21 Nov 2026 10:00:00 +0000",
+                }
 
                 captured_flags = []
 
@@ -375,6 +446,22 @@ async def run_gmail_oauth_checks():
                 assert stream.status_code == 200
                 assert "Email reviewed" in stream.text
                 assert captured_flags == ["Reply-To does not match From", "DKIM failed"]
+                report_event = next(
+                    event
+                    for line in stream.text.splitlines()
+                    if line.startswith("data: ")
+                    for event in [json.loads(line.removeprefix("data: "))]
+                    if event.get("type") == "report"
+                )
+                assert report_event["email_metadata"] == {
+                    "sender": "Recruiter <jobs@example.org>",
+                    "subject": "Internship offer",
+                    "date": "Sat, 21 Nov 2026 10:00:00 +0000",
+                }
+                assert report_event["email_checks"] == [
+                    "Reply-To does not match From",
+                    "DKIM failed",
+                ]
 
                 disconnected = await client.post("/api/gmail/disconnect")
                 assert disconnected.status_code == 200
