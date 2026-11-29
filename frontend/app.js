@@ -27,6 +27,9 @@ let analysisRunning = false;
 let reportAvailable = false;
 let gmailReturnMessage = "";
 let currentGmailMessageId = null;
+let currentAuthUser = null;
+let googleLoginConfigured = false;
+let authReturnMessage = "";
 const PROFILE_STORAGE_KEY = "offercheck-profile-v1";
 const REPORTS_STORAGE_KEY = "offercheck-reports-v1";
 
@@ -37,11 +40,101 @@ const gmailErrorMessages = {
   cancelled: "Google sign-in was cancelled.",
   authorization_failed: "Google did not return an authorization code. Please try again.",
   token_exchange_failed: "Could not finish Google sign-in. Check the OAuth client and redirect URI settings.",
+  userinfo_failed: "Google could not verify this account. Please try again.",
+  account_mismatch: "Connect Gmail with the same Google account that is signed in to OfferCheck.",
 };
 const gmailErrorCode = new URLSearchParams(window.location.search).get("gmail_error");
 if (gmailErrorCode) {
   gmailReturnMessage = gmailErrorMessages[gmailErrorCode] || "Gmail could not connect. Please try again.";
+  authReturnMessage = gmailReturnMessage;
   window.history.replaceState({}, "", window.location.pathname);
+}
+
+function localStorageKey(key) {
+  return currentAuthUser ? `${key}:${encodeURIComponent(currentAuthUser.id)}` : key;
+}
+
+function updateAuthUi(data = {}) {
+  currentAuthUser = data.authenticated && data.user && typeof data.user.id === "string"
+    ? data.user
+    : null;
+  googleLoginConfigured = data.configured === true;
+  const loginButton = document.getElementById("googleLoginButton");
+  const userBadge = document.getElementById("authUserBadge");
+  const picture = document.getElementById("authUserPicture");
+  const authStatus = document.getElementById("authStatus");
+  loginButton.classList.toggle("hidden", Boolean(currentAuthUser));
+  loginButton.disabled = !googleLoginConfigured;
+  loginButton.title = googleLoginConfigured
+    ? ""
+    : "Google sign-in is unavailable until OAuth is configured.";
+  document.querySelectorAll(".google-prompt-button").forEach(button => {
+    button.disabled = !googleLoginConfigured;
+  });
+  userBadge.classList.toggle("hidden", !currentAuthUser);
+  if (currentAuthUser) {
+    document.getElementById("authUserName").textContent =
+      currentAuthUser.name || currentAuthUser.email || "Signed in";
+    document.getElementById("authUserEmail").textContent = currentAuthUser.email || "";
+    try {
+      const pictureUrl = new URL(currentAuthUser.picture || "");
+      if (pictureUrl.protocol === "https:") {
+        picture.src = pictureUrl.href;
+        picture.classList.remove("hidden");
+      } else {
+        picture.removeAttribute("src");
+        picture.classList.add("hidden");
+      }
+    } catch {
+      picture.removeAttribute("src");
+      picture.classList.add("hidden");
+    }
+  }
+  document.getElementById("profileGooglePrompt").classList.toggle("hidden", Boolean(currentAuthUser));
+  document.getElementById("savedGooglePrompt").classList.toggle("hidden", Boolean(currentAuthUser));
+  authStatus.textContent = authReturnMessage;
+  authStatus.classList.toggle("hidden", !authReturnMessage);
+  authReturnMessage = "";
+}
+
+async function refreshAuthState() {
+  try {
+    const response = await fetch("/api/auth/me");
+    if (!response.ok) throw new Error(`Sign-in status returned HTTP ${response.status}`);
+    updateAuthUi(await response.json());
+  } catch (error) {
+    updateAuthUi();
+    const authStatus = document.getElementById("authStatus");
+    authStatus.textContent = "Could not check Google sign-in status. Refresh the page to retry.";
+    authStatus.classList.remove("hidden");
+    console.warn("Could not check Google sign-in status.", error);
+  }
+}
+
+function loginWithGoogle() {
+  window.location.assign("/auth/google/start?mode=login");
+}
+
+async function signOutGoogle() {
+  const button = document.getElementById("signOutButton");
+  const authStatus = document.getElementById("authStatus");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/auth/logout", { method: "POST" });
+    if (!response.ok) throw new Error(`Sign out returned HTTP ${response.status}`);
+    authReturnMessage = "";
+    await refreshAuthState();
+    await loadProfile();
+    await loadReportLists(savedTab.classList.contains("active"));
+    await refreshGmailButtonLabel();
+    if (!modalBackdrop.classList.contains("hidden")) await refreshGmailStatus();
+  } catch (error) {
+    authStatus.textContent = error.message || "Could not sign out. Please try again.";
+    authStatus.classList.remove("hidden");
+    console.warn("Could not sign out from Google.", error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 const presets = {
@@ -598,7 +691,7 @@ function splitList(value, separator = ",") {
 
 function parseLocalProfile() {
   try {
-    const profile = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || "null");
+    const profile = JSON.parse(localStorage.getItem(localStorageKey(PROFILE_STORAGE_KEY)) || "null");
     return profile && typeof profile === "object" ? profile : null;
   } catch (error) {
     console.warn("Could not read the local profile", error);
@@ -650,7 +743,7 @@ async function saveProfile() {
     notes: document.getElementById("profileNotes").value.trim()
   };
   try {
-    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(currentProfile));
+    localStorage.setItem(localStorageKey(PROFILE_STORAGE_KEY), JSON.stringify(currentProfile));
   } catch (error) {
     localProfileSaved = false;
     console.warn("Could not store the profile in this browser", error);
@@ -845,7 +938,7 @@ function createReportId() {
 
 function readLocalReports() {
   try {
-    const reports = JSON.parse(localStorage.getItem(REPORTS_STORAGE_KEY) || "[]");
+    const reports = JSON.parse(localStorage.getItem(localStorageKey(REPORTS_STORAGE_KEY)) || "[]");
     return Array.isArray(reports) ? reports : [];
   } catch (error) {
     console.warn("Could not read local report history", error);
@@ -855,7 +948,7 @@ function readLocalReports() {
 
 function writeLocalReports(reports) {
   try {
-    localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(reports.slice(0, 60)));
+    localStorage.setItem(localStorageKey(REPORTS_STORAGE_KEY), JSON.stringify(reports.slice(0, 60)));
     return true;
   } catch (error) {
     console.warn("Could not save report history in this browser", error);
@@ -909,7 +1002,8 @@ function demoCacheKey() {
     hash ^= profileKey.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
-  return `offercheck-demo-report:${activeDemoPreset}:${selectedLanguage}:${(hash >>> 0).toString(16)}`;
+  const account = currentAuthUser ? encodeURIComponent(currentAuthUser.id) : "guest";
+  return `offercheck-demo-report:${account}:${activeDemoPreset}:${selectedLanguage}:${(hash >>> 0).toString(16)}`;
 }
 
 function saveDemoReport(report) {
@@ -1028,7 +1122,16 @@ savedTab.addEventListener("click", () => {
 document.getElementById("saveProfileButton").addEventListener("click", saveProfile);
 document.getElementById("toggleSaveCurrentReport").addEventListener("click", saveCurrentReport);
 document.getElementById("clearHistoryButton").addEventListener("click", clearReportHistory);
-loadProfile();
+document.getElementById("googleLoginButton").addEventListener("click", loginWithGoogle);
+document.getElementById("signOutButton").addEventListener("click", signOutGoogle);
+document.querySelectorAll(".google-prompt-button").forEach(button => {
+  button.addEventListener("click", loginWithGoogle);
+});
+async function initializeWorkspace() {
+  await refreshAuthState();
+  await loadProfile();
+}
+initializeWorkspace();
 
 function openModal(tab = "upload") {
   modalBackdrop.classList.remove("hidden");

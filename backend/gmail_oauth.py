@@ -9,40 +9,54 @@ import re
 import secrets
 import time
 import unicodedata
-from dataclasses import dataclass
 from email.header import decode_header, make_header
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
-from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 if __package__:
     from .email_headers import email_header_flags
+    from .session_auth import (
+        LEGACY_GMAIL_COOKIE,
+        SESSION_COOKIE,
+        SESSION_TTL_SECONDS,
+        SessionState as GmailSession,
+        decode_session,
+        encode_session,
+    )
 else:
     from email_headers import email_header_flags
+    from session_auth import (
+        LEGACY_GMAIL_COOKIE,
+        SESSION_COOKIE,
+        SESSION_TTL_SECONDS,
+        SessionState as GmailSession,
+        decode_session,
+        encode_session,
+    )
 
 
 router = APIRouter()
 
 GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GMAIL_API_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+LOGIN_SCOPES = ("openid", "email", "profile")
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:8000/auth/google/callback"
 GOOGLE_CLIENT_SECRET_FILES = (
     Path(__file__).resolve().parent / "client_secret.json",
     Path(__file__).resolve().parent.parent / "client_secret.json",
     Path("/etc/secrets/client_secret.json"),
 )
-SESSION_COOKIE = "offercheck_gmail_session"
 STATE_COOKIE = "offercheck_gmail_oauth_state"
 STATE_TTL_SECONDS = 600
-SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 MAX_EMAIL_BODY_CHARS = 20000
 MAX_EMAIL_URL_CHARS = 180
 GMAIL_PAGE_SIZE = 25
@@ -87,13 +101,6 @@ EMPLOYMENT_CONTEXT = re.compile(
     r"recruiter|candidate|employment|employee|employer|joining)\b",
     re.IGNORECASE,
 )
-
-
-@dataclass
-class GmailSession:
-    access_token: str
-    refresh_token: str | None
-    expires_at: float
 
 
 sessions: dict[str, GmailSession] = {}
@@ -162,65 +169,67 @@ def _signature(value: str, secret: bytes) -> str:
     return _b64encode(digest)
 
 
-def _session_fernet(secret: bytes) -> Fernet:
-    key = hashlib.sha256(b"offercheck-gmail-cookie-v1:" + secret).digest()
-    return Fernet(base64.urlsafe_b64encode(key))
-
-
 def _encode_session_cookie(session: GmailSession, secret: bytes | None = None) -> str:
     secret = secret or _session_secret()
     if not secret:
         raise RuntimeError("SESSION_SECRET is not configured.")
-    payload = json.dumps({
-        "access_token": session.access_token,
-        "refresh_token": session.refresh_token,
-        "expires_at": session.expires_at,
-    }, separators=(",", ":")).encode("utf-8")
-    return _session_fernet(secret).encrypt(payload).decode("ascii")
+    return encode_session(session, secret)
 
 
 def _decode_session_cookie(cookie_value: str | None) -> GmailSession | None:
-    secret = _session_secret()
-    if not secret or not cookie_value:
-        return None
-    try:
-        payload = _session_fernet(secret).decrypt(
-            cookie_value.encode("ascii"),
-            ttl=SESSION_TTL_SECONDS,
-        )
-        data = json.loads(payload)
-        if not isinstance(data, dict):
-            return None
-        access_token = data.get("access_token", "")
-        refresh_token = data.get("refresh_token")
-        expires_at = data.get("expires_at", 0)
-        if not isinstance(access_token, str) or not isinstance(expires_at, (int, float)):
-            return None
-        if refresh_token is not None and not isinstance(refresh_token, str):
-            return None
-        if not access_token and not refresh_token:
-            return None
-        return GmailSession(access_token, refresh_token, float(expires_at))
-    except (InvalidToken, UnicodeDecodeError, json.JSONDecodeError, ValueError):
-        return None
+    return decode_session(cookie_value)
 
 
-def _create_state(secret: bytes) -> str:
-    payload = f"{int(time.time())}.{secrets.token_urlsafe(24)}"
+def _create_state(
+    secret: bytes,
+    mode: str = "gmail",
+    expected_user_id: str | None = None,
+) -> str:
+    expected_user = (
+        _signature(f"google-user:{expected_user_id}", secret)
+        if expected_user_id
+        else None
+    )
+    payload = json.dumps(
+        {
+            "issued_at": int(time.time()),
+            "nonce": secrets.token_urlsafe(24),
+            "mode": mode,
+            "expected_user": expected_user,
+        },
+        separators=(",", ":"),
+    )
     return f"{_b64encode(payload.encode('utf-8'))}.{_signature(payload, secret)}"
 
 
-def _consume_state(state: str, secret: bytes) -> bool:
+def _state_data(state: str, secret: bytes) -> dict[str, Any] | None:
     try:
         payload_part, supplied_signature = state.split(".", 1)
         payload = _b64decode(payload_part).decode("utf-8")
-        issued_at = int(payload.split(".", 1)[0])
-    except (ValueError, UnicodeDecodeError):
-        return False
+        data = json.loads(payload)
+        if not isinstance(data, dict):
+            return None
+        issued_at = data.get("issued_at")
+        mode = data.get("mode")
+        expected_user = data.get("expected_user")
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if isinstance(issued_at, bool) or not isinstance(issued_at, int):
+        return None
+    if mode not in {"login", "gmail"}:
+        return None
+    if expected_user is not None and not isinstance(expected_user, str):
+        return None
     if issued_at > time.time() or time.time() - issued_at > STATE_TTL_SECONDS:
-        return False
+        return None
     expected_signature = _signature(payload, secret)
-    return hmac.compare_digest(supplied_signature, expected_signature)
+    if not hmac.compare_digest(supplied_signature, expected_signature):
+        return None
+    return data
+
+
+def _consume_state(state: str, secret: bytes) -> bool:
+    return _state_data(state, secret) is not None
 
 
 def _session_id_from_cookie(cookie_value: str | None) -> str | None:
@@ -229,13 +238,64 @@ def _session_id_from_cookie(cookie_value: str | None) -> str | None:
     session = sessions.get(cookie_value) or _decode_session_cookie(cookie_value)
     if session is None:
         return None
-    if session.refresh_token or session.expires_at > time.time():
+    if session.refresh_token or (
+        session.access_token and session.expires_at > time.time()
+    ):
         return cookie_value
     return None
 
 
 def gmail_session_id_from_request(request: Request) -> str | None:
-    return _session_id_from_cookie(request.cookies.get(SESSION_COOKIE))
+    session_id = _session_id_from_cookie(request.cookies.get(SESSION_COOKIE))
+    if session_id:
+        return session_id
+    return _session_id_from_cookie(request.cookies.get(LEGACY_GMAIL_COOKIE))
+
+
+def authenticated_user_from_request(request: Request) -> dict[str, str] | None:
+    session = _decode_session_cookie(request.cookies.get(SESSION_COOKIE))
+    return session.public_user() if session else None
+
+
+def _cookie_is_secure(redirect_uri: str = "") -> bool:
+    return (
+        os.getenv("VERCEL", "").lower() in {"1", "true"}
+        or redirect_uri.lower().startswith("https://")
+    )
+
+
+def _set_session_cookie(response: Response, session: GmailSession, redirect_uri: str) -> str:
+    session_cookie = _encode_session_cookie(session)
+    sessions[session_cookie] = session
+    response.set_cookie(
+        SESSION_COOKIE,
+        session_cookie,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=_cookie_is_secure(redirect_uri),
+        samesite="lax",
+        path="/",
+    )
+    response.delete_cookie(
+        LEGACY_GMAIL_COOKIE,
+        path="/",
+        httponly=True,
+        secure=_cookie_is_secure(redirect_uri),
+        samesite="lax",
+    )
+    return session_cookie
+
+
+def clear_session_cookies(response: Response, redirect_uri: str = "") -> None:
+    secure = _cookie_is_secure(redirect_uri)
+    for cookie_name in (SESSION_COOKIE, LEGACY_GMAIL_COOKIE):
+        response.delete_cookie(
+            cookie_name,
+            path="/",
+            httponly=True,
+            secure=secure,
+            samesite="lax",
+        )
 
 
 def _redirect_error(code: str) -> RedirectResponse:
@@ -244,19 +304,11 @@ def _redirect_error(code: str) -> RedirectResponse:
     return response
 
 
-def _clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(
-        SESSION_COOKIE,
-        path="/",
-        httponly=True,
-        secure=os.getenv("VERCEL", "").lower() in {"1", "true"}
-        or os.getenv("GOOGLE_REDIRECT_URI", "").lower().startswith("https://"),
-        samesite="lax",
-    )
-
-
 @router.get("/auth/google/start")
-async def google_oauth_start():
+async def google_oauth_start(
+    request: Request,
+    mode: Literal["login", "gmail"] = "gmail",
+):
     client_id, client_secret, redirect_uri = _oauth_config()
     secret = _session_secret()
     if not client_id or not client_secret:
@@ -264,17 +316,27 @@ async def google_oauth_start():
     if not secret:
         return _redirect_error("session_secret_missing")
 
-    state = _create_state(secret)
+    current_session = _decode_session_cookie(request.cookies.get(SESSION_COOKIE))
+    expected_user_id = (
+        current_session.user_id
+        if mode == "gmail" and current_session is not None
+        else None
+    )
+    state = _create_state(secret, mode, expected_user_id)
+    scopes = [*LOGIN_SCOPES]
+    if mode == "gmail":
+        scopes.append(GMAIL_SCOPE)
     authorization_params = {
         'client_id': client_id,
         'redirect_uri': redirect_uri,
         'response_type': 'code',
-        'scope': GMAIL_SCOPE,
-        'access_type': 'offline',
+        'scope': " ".join(scopes),
         'include_granted_scopes': 'true',
-        'prompt': 'consent',
+        'prompt': 'consent' if mode == "gmail" else 'select_account',
         'state': state,
     }
+    if mode == "gmail":
+        authorization_params["access_type"] = "offline"
     authorization_url = f"{GOOGLE_AUTHORIZE_URL}?{urlencode(authorization_params)}"
     response = RedirectResponse(authorization_url, status_code=302)
     response.set_cookie(
@@ -289,6 +351,44 @@ async def google_oauth_start():
     return response
 
 
+@router.get("/auth/google/login")
+async def google_login(request: Request):
+    return await google_oauth_start(request, mode="login")
+
+
+async def _google_userinfo(access_token: str) -> dict[str, str]:
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(
+                GOOGLE_USERINFO_URL,
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            response.raise_for_status()
+            profile = response.json()
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail="Google could not verify this account.") from error
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail="Google returned an unreadable account profile.") from error
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=502, detail="Google returned an invalid account profile.")
+    user_id = profile.get("sub")
+    email_address = profile.get("email")
+    if (
+        not isinstance(user_id, str)
+        or not user_id
+        or not isinstance(email_address, str)
+        or not email_address
+        or profile.get("email_verified") is not True
+    ):
+        raise HTTPException(status_code=401, detail="Google did not provide a verified account email.")
+    return {
+        "id": user_id,
+        "email": email_address,
+        "name": profile.get("name") if isinstance(profile.get("name"), str) else "",
+        "picture": profile.get("picture") if isinstance(profile.get("picture"), str) else "",
+    }
+
+
 @router.get("/auth/google/callback")
 async def google_oauth_callback(
     request: Request,
@@ -298,12 +398,13 @@ async def google_oauth_callback(
 ):
     secret = _session_secret()
     cookie_state = request.cookies.get(STATE_COOKIE)
+    state_data = _state_data(state, secret) if state and secret else None
     if (
         not secret
         or not state
         or not cookie_state
         or not hmac.compare_digest(state, cookie_state)
-        or not _consume_state(state, secret)
+        or state_data is None
     ):
         return _redirect_error("state_invalid")
     if error:
@@ -341,27 +442,89 @@ async def google_oauth_callback(
     if not isinstance(access_token, str) or not access_token:
         return _redirect_error("token_exchange_failed")
 
-    session = GmailSession(
-        access_token=access_token,
-        refresh_token=token_data.get("refresh_token"),
-        expires_at=time.time() + int(token_data.get("expires_in", 3600)),
-    )
     try:
-        session_cookie = _encode_session_cookie(session, secret)
-    except RuntimeError:
-        return _redirect_error("session_secret_missing")
-    sessions[session_cookie] = session
-    response = RedirectResponse("/", status_code=303)
-    response.set_cookie(
-        SESSION_COOKIE,
-        session_cookie,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        secure=redirect_uri.lower().startswith("https://"),
-        samesite="lax",
-        path="/",
+        user = await _google_userinfo(access_token)
+    except HTTPException:
+        return _redirect_error("userinfo_failed")
+
+    mode = state_data["mode"]
+    expected_user = state_data.get("expected_user")
+    verified_user = _signature(f"google-user:{user['id']}", secret)
+    if (
+        mode == "gmail"
+        and expected_user
+        and not hmac.compare_digest(expected_user, verified_user)
+    ):
+        return _redirect_error("account_mismatch")
+
+    previous_cookie = request.cookies.get(SESSION_COOKIE)
+    previous_session = _decode_session_cookie(previous_cookie)
+    same_user_session = (
+        previous_session
+        if previous_session and previous_session.user_id == user["id"]
+        else None
     )
+    if previous_cookie:
+        sessions.pop(previous_cookie, None)
+
+    if mode == "gmail":
+        token_expiry = token_data.get("expires_in", 3600)
+        if isinstance(token_expiry, bool) or not isinstance(token_expiry, (int, float)):
+            return _redirect_error("token_exchange_failed")
+        returned_refresh_token = token_data.get("refresh_token")
+        refresh_token = (
+            returned_refresh_token
+            if isinstance(returned_refresh_token, str) and returned_refresh_token
+            else same_user_session.refresh_token if same_user_session else None
+        )
+        session = GmailSession(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=time.time() + token_expiry,
+            user_id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            picture=user["picture"],
+        )
+    else:
+        session = GmailSession(
+            access_token=same_user_session.access_token if same_user_session else None,
+            refresh_token=same_user_session.refresh_token if same_user_session else None,
+            expires_at=same_user_session.expires_at if same_user_session else 0,
+            user_id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            picture=user["picture"],
+        )
+    response = RedirectResponse("/", status_code=303)
+    _set_session_cookie(response, session, redirect_uri)
     response.delete_cookie(STATE_COOKIE, path="/auth/google/callback")
+    return response
+
+
+@router.get("/api/auth/me")
+async def auth_me(request: Request):
+    client_id, client_secret, _ = _oauth_config()
+    session = _decode_session_cookie(request.cookies.get(SESSION_COOKIE))
+    user = session.public_user() if session else None
+    return {
+        "authenticated": user is not None,
+        "user": user,
+        "configured": bool(client_id and client_secret and _session_secret()),
+    }
+
+
+@router.post("/api/auth/logout")
+async def auth_logout(request: Request):
+    for cookie_name in (SESSION_COOKIE, LEGACY_GMAIL_COOKIE):
+        cookie_value = request.cookies.get(cookie_name)
+        if cookie_value:
+            sessions.pop(cookie_value, None)
+    response = Response(
+        content='{"authenticated":false}',
+        media_type="application/json",
+    )
+    clear_session_cookies(response, os.getenv("GOOGLE_REDIRECT_URI", ""))
     return response
 
 
@@ -369,8 +532,10 @@ async def google_oauth_callback(
 async def gmail_status(request: Request):
     client_id, client_secret, _ = _oauth_config()
     configured = bool(client_id and client_secret and _session_secret())
-    session_cookie = request.cookies.get(SESSION_COOKIE)
-    return {"configured": configured, "connected": _session_id_from_cookie(session_cookie) is not None}
+    return {
+        "configured": configured,
+        "connected": gmail_session_id_from_request(request) is not None,
+    }
 
 
 def _session_for_cookie(session_id: str) -> GmailSession | None:
@@ -387,7 +552,7 @@ async def _refresh_access_token(session_id: str) -> GmailSession:
     session = _session_for_cookie(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Connect Gmail to view your messages.")
-    if session.expires_at > time.time() + 30:
+    if session.access_token and session.expires_at > time.time() + 30:
         return session
     if not session.refresh_token:
         sessions.pop(session_id, None)
@@ -439,6 +604,10 @@ async def _refresh_access_token(session_id: str) -> GmailSession:
         access_token=access_token,
         refresh_token=session.refresh_token,
         expires_at=time.time() + int(token_data.get("expires_in", 3600)),
+        user_id=session.user_id,
+        email=session.email,
+        name=session.name,
+        picture=session.picture,
     )
     sessions[session_id] = refreshed
     return refreshed
@@ -776,9 +945,26 @@ async def gmail_messages(request: Request):
 
 @router.post("/api/gmail/disconnect")
 async def gmail_disconnect(request: Request):
-    session_id = _session_id_from_cookie(request.cookies.get(SESSION_COOKIE))
-    if session_id:
-        sessions.pop(session_id, None)
+    session_cookie = request.cookies.get(SESSION_COOKIE)
+    session = _session_for_cookie(session_cookie) if session_cookie else None
+    legacy_cookie = request.cookies.get(LEGACY_GMAIL_COOKIE)
+    if session_cookie:
+        sessions.pop(session_cookie, None)
+    if legacy_cookie:
+        sessions.pop(legacy_cookie, None)
     response = Response(content='{"connected":false}', media_type="application/json")
-    _clear_session_cookie(response)
+    if session and session.user_id:
+        identity_session = GmailSession(
+            user_id=session.user_id,
+            email=session.email,
+            name=session.name,
+            picture=session.picture,
+        )
+        _set_session_cookie(
+            response,
+            identity_session,
+            os.getenv("GOOGLE_REDIRECT_URI", ""),
+        )
+    else:
+        clear_session_cookies(response, os.getenv("GOOGLE_REDIRECT_URI", ""))
     return response

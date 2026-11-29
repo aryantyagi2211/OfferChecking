@@ -159,10 +159,15 @@ def check_gmail_cookie_survives_cold_start():
         access_token="test-access-token",
         refresh_token="test-refresh-token",
         expires_at=1900000000,
+        user_id="test-google-user",
+        email="candidate@example.com",
+        name="Test Candidate",
+        picture="https://example.com/avatar.png",
     )
     cookie = gmail_oauth._encode_session_cookie(session, secret)
     assert "test-access-token" not in cookie
     assert "test-refresh-token" not in cookie
+    assert "candidate@example.com" not in cookie
     with patch.dict(os.environ, {"SESSION_SECRET": secret.decode("utf-8")}):
         gmail_oauth.sessions.clear()
         assert gmail_oauth._session_id_from_cookie(cookie) == cookie
@@ -181,7 +186,7 @@ def check_gmail_cookie_survives_cold_start():
 def check_gmail_cookie_clears_securely_on_vercel():
     with patch.dict(os.environ, {"VERCEL": "1", "GOOGLE_REDIRECT_URI": ""}):
         response = Response()
-        gmail_oauth._clear_session_cookie(response)
+        gmail_oauth.clear_session_cookies(response)
     assert "secure" in response.headers["set-cookie"].lower()
 
 
@@ -205,6 +210,8 @@ class FakeGoogleClient:
             token = "refreshed-access-token"
         else:
             assert data["grant_type"] == "authorization_code"
+            if data.get("code") == "other-account-code":
+                token = "other-access-token"
         request = httpx.Request("POST", url)
         return httpx.Response(
             200,
@@ -217,6 +224,20 @@ class FakeGoogleClient:
         )
 
     async def get(self, url, params=None, headers=None):
+        if url == gmail_oauth.GOOGLE_USERINFO_URL:
+            token = headers["Authorization"].split()[-1]
+            user_id = "other-google-user" if token == "other-access-token" else "test-google-user"
+            return httpx.Response(
+                200,
+                json={
+                    "sub": user_id,
+                    "email": f"{user_id}@example.com",
+                    "email_verified": True,
+                    "name": "Test Candidate",
+                    "picture": "https://example.com/avatar.png",
+                },
+                request=httpx.Request("GET", url),
+            )
         assert headers["Authorization"] in {
             "Bearer test-access-token",
             "Bearer refreshed-access-token",
@@ -310,6 +331,80 @@ class FakeGoogleClient:
         )
 
 
+async def check_google_login_and_account_isolation():
+    with tempfile.TemporaryDirectory() as directory:
+        test_config = {
+            "SESSION_SECRET": "google-login-test-secret",
+            "GOOGLE_CLIENT_ID": "test-client-id",
+            "GOOGLE_CLIENT_SECRET": "test-client-secret",
+            "GOOGLE_REDIRECT_URI": gmail_oauth.DEFAULT_REDIRECT_URI,
+            "DATABASE_URL": "",
+            "SUPABASE_DB_URL": "",
+            "UPSTASH_REDIS_REST_URL": "",
+            "UPSTASH_REDIS_REST_TOKEN": "",
+            "OFFER_CHECK_STORAGE_DIR": directory,
+            "VERCEL": "",
+        }
+        transport = httpx.ASGITransport(app=app_module.app)
+        test_client_class = httpx.AsyncClient
+        with patch.dict(os.environ, test_config), patch.object(
+            gmail_oauth.httpx,
+            "AsyncClient",
+            FakeGoogleClient,
+        ):
+            async with test_client_class(
+                transport=transport,
+                base_url="http://testserver",
+            ) as client:
+                for code, expected_id in (
+                    ("test-auth-code", "test-google-user"),
+                    ("other-account-code", "other-google-user"),
+                ):
+                    start = await client.get(
+                        "/auth/google/start",
+                        params={"mode": "login"},
+                    )
+                    params = parse_qs(urlparse(start.headers["location"]).query)
+                    assert set(params["scope"][0].split()) == set(gmail_oauth.LOGIN_SCOPES)
+                    assert "access_type" not in params
+                    callback = await client.get(
+                        "/auth/google/callback",
+                        params={
+                            "code": code,
+                            "state": params["state"][0],
+                        },
+                    )
+                    assert callback.status_code == 303
+                    me = (await client.get("/api/auth/me")).json()
+                    assert me["authenticated"] is True
+                    assert me["user"]["id"] == expected_id
+                    cookie = client.cookies.get(gmail_oauth.SESSION_COOKIE)
+                    assert cookie and "example.com" not in cookie
+                    if expected_id == "test-google-user":
+                        await client.put(
+                            "/api/profile",
+                            json={"name": "Account One", "target_roles": ["Analyst"]},
+                        )
+                        await client.put(
+                            "/api/reports/account-one-report",
+                            json={"report": {"headline": "Account One report"}},
+                        )
+                    else:
+                        profile = (await client.get("/api/profile")).json()["profile"]
+                        reports = (await client.get("/api/reports")).json()["reports"]
+                        assert profile["name"] == ""
+                        assert reports == []
+                        await client.put(
+                            "/api/profile",
+                            json={"name": "Account Two"},
+                        )
+
+                logout = await client.post("/api/auth/logout")
+                assert logout.status_code == 200
+                assert client.cookies.get(gmail_oauth.SESSION_COOKIE) is None
+                assert (await client.get("/api/auth/me")).json()["authenticated"] is False
+
+
 async def run_gmail_oauth_checks():
     check_session_secret_setup()
     check_vercel_session_secret_is_not_written_to_repo()
@@ -332,7 +427,10 @@ async def run_gmail_oauth_checks():
                 authorization = urlparse(start.headers["location"])
                 params = parse_qs(authorization.query)
                 assert authorization.netloc == "accounts.google.com"
-                assert params["scope"] == [gmail_oauth.GMAIL_SCOPE]
+                assert set(params["scope"][0].split()) == {
+                    *gmail_oauth.LOGIN_SCOPES,
+                    gmail_oauth.GMAIL_SCOPE,
+                }
                 assert params["access_type"] == ["offline"]
                 assert params["redirect_uri"] == [gmail_oauth.DEFAULT_REDIRECT_URI]
                 state = params["state"][0]
@@ -351,6 +449,26 @@ async def run_gmail_oauth_checks():
                 assert client.cookies.get(gmail_oauth.SESSION_COOKIE)
 
                 gmail_oauth.sessions.clear()
+                auth_status = await client.get("/api/auth/me")
+                assert auth_status.json()["user"] == {
+                    "id": "test-google-user",
+                    "email": "test-google-user@example.com",
+                    "name": "Test Candidate",
+                    "picture": "https://example.com/avatar.png",
+                }
+                wrong_account_start = await client.get(
+                    "/auth/google/start",
+                    params={"mode": "gmail"},
+                )
+                wrong_state = parse_qs(
+                    urlparse(wrong_account_start.headers["location"]).query
+                )["state"][0]
+                mismatch = await client.get(
+                    "/auth/google/callback",
+                    params={"code": "other-account-code", "state": wrong_state},
+                )
+                assert mismatch.headers["location"] == "/?gmail_error=account_mismatch"
+                assert (await client.get("/api/auth/me")).json()["user"]["id"] == "test-google-user"
                 status = await client.get("/api/gmail/status")
                 assert status.json() == {"configured": True, "connected": True}
 
@@ -386,6 +504,7 @@ async def run_gmail_oauth_checks():
                 refreshed = await client.get("/api/gmail/messages")
                 assert refreshed.status_code == 200
                 assert gmail_oauth.sessions[session_id].access_token == "refreshed-access-token"
+                assert (await client.get("/api/auth/me")).json()["user"]["id"] == "test-google-user"
                 metadata = {}
                 offer_text, header_flags = await gmail_oauth.load_gmail_offer_text(
                     session_id,
@@ -468,6 +587,7 @@ async def run_gmail_oauth_checks():
                 assert disconnected.json() == {"connected": False}
                 status = await client.get("/api/gmail/status")
                 assert status.json()["connected"] is False
+                assert (await client.get("/api/auth/me")).json()["authenticated"] is True
                 messages = await client.get("/api/gmail/messages")
                 assert messages.status_code == 401
                 assert messages.json()["detail"] == "Connect Gmail to view your messages."
@@ -484,3 +604,4 @@ async def run_gmail_oauth_checks():
 if __name__ == "__main__":
     check_gmail_text_cleanup()
     asyncio.run(run_gmail_oauth_checks())
+    asyncio.run(check_google_login_and_account_isolation())

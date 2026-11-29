@@ -26,6 +26,16 @@
         <button class="page-tab" id="savedTab" type="button" data-view="saved" aria-controls="savedView" aria-current="false">Saved</button>
       </nav>
       <div class="header-actions">
+        <button class="google-login-button" id="googleLoginButton" type="button">Continue with Google</button>
+        <div class="auth-user-badge hidden" id="authUserBadge">
+          <img class="auth-user-avatar hidden" id="authUserPicture" alt="">
+          <span class="auth-user-details">
+            <strong id="authUserName"></strong>
+            <small id="authUserEmail"></small>
+          </span>
+          <button class="auth-signout" id="signOutButton" type="button">Sign out</button>
+        </div>
+        <span class="auth-status hidden" id="authStatus" role="status" aria-live="polite"></span>
         <button class="text-button" id="howButton" type="button" aria-haspopup="dialog" aria-controls="howModal" aria-expanded="false">
           <svg class="help-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
             <circle cx="10" cy="10" r="7.2" stroke="currentColor" stroke-width="1.6"/>
@@ -254,6 +264,10 @@
           </div>
         </div>
         <div class="card profile-card">
+          <div class="google-prompt hidden" id="profileGooglePrompt">
+            <p>Sign in with Google to keep this profile tied to your account. Guest data stays in this browser; shared database storage enables cross-device sync.</p>
+            <button class="google-login-button google-prompt-button" type="button">Continue with Google</button>
+          </div>
           <div class="profile-fields">
             <label>Name <input id="profileName" maxlength="100" autocomplete="name" placeholder="Your name"></label>
             <label>Headline <input id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student"></label>
@@ -280,7 +294,7 @@
 
       <section class="workspace-view hidden" id="historyView" aria-label="Report history">
         <div class="report-page-heading">
-          <div><span class="eyebrow">YOUR CHECKS</span><h1>Report history</h1><p>Past offer checks saved on this browser.</p></div>
+          <div><span class="eyebrow">YOUR CHECKS</span><h1>Report history</h1><p>Past offer checks for your current session.</p></div>
           <button class="secondary-button" id="clearHistoryButton" type="button">Clear history</button>
         </div>
         <div class="report-list" id="historyList"></div>
@@ -289,6 +303,10 @@
       <section class="workspace-view hidden" id="savedView" aria-label="Saved reports">
         <div class="report-page-heading">
           <div><span class="eyebrow">BOOKMARKED CHECKS</span><h1>Saved reports</h1><p>Reports you chose to keep for later.</p></div>
+        </div>
+        <div class="google-prompt hidden" id="savedGooglePrompt">
+          <p>Sign in with Google to keep saved reports tied to your account. Guest reports stay in this browser; shared database storage enables cross-device sync.</p>
+          <button class="google-login-button google-prompt-button" type="button">Continue with Google</button>
         </div>
         <div class="report-list" id="savedList"></div>
       </section>

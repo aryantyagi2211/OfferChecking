@@ -22,6 +22,7 @@ if __package__:
     from .email_headers import email_header_flags
     from .extractor import extract_offer
     from .gmail_oauth import (
+        authenticated_user_from_request,
         gmail_session_id_from_request,
         load_gmail_offer_text,
         router as gmail_router,
@@ -41,6 +42,7 @@ else:
     from email_headers import email_header_flags
     from extractor import extract_offer
     from gmail_oauth import (
+        authenticated_user_from_request,
         gmail_session_id_from_request,
         load_gmail_offer_text,
         router as gmail_router,
@@ -109,13 +111,15 @@ class ReportSaveRequest(BaseModel):
 
 @app.middleware("http")
 async def identify_browser(request: Request, call_next):
+    authenticated_user = authenticated_user_from_request(request)
     identity = user_storage.user_id_from_cookie(
         request.cookies.get(user_storage.IDENTITY_COOKIE)
     )
     cookie_value = None
     if identity is None:
         identity, cookie_value = user_storage.new_user_identity()
-    request.state.user_id = identity
+    request.state.authenticated_user = authenticated_user
+    request.state.user_id = authenticated_user["id"] if authenticated_user else identity
     response = await call_next(request)
     if cookie_value:
         response.set_cookie(
