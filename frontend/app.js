@@ -222,7 +222,7 @@ function renderVerdict(report) {
     : report.verdict_level === "NO_RED_FLAGS_FOUND"
       ? "no-red-flags"
       : "unverified";
-  card.className = `verdict-card ${stateClass}`;
+  card.className = `verdict-card lg:col-span-8 ${stateClass}`;
   card.innerHTML = `
     <div>
       <div class="verdict-meta">

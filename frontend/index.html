@@ -2,416 +2,974 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfferCheck — Verify the offer, not just the company</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "on-secondary-container": "#5c647a",
+              "error": "#ba1a1a",
+              "on-secondary-fixed-variant": "#3f465c",
+              "surface-dim": "#cbdbf5",
+              "secondary-fixed": "#dae2fd",
+              "on-primary-fixed-variant": "#0039b5",
+              "surface-tint": "#2151da",
+              "surface-container-high": "#dce9ff",
+              "secondary": "#565e74",
+              "on-primary-fixed": "#001551",
+              "secondary-fixed-dim": "#bec6e0",
+              "on-secondary": "#ffffff",
+              "inverse-primary": "#b7c4ff",
+              "background": "#f8fafc",
+              "on-surface": "#0b1c30",
+              "surface-container-low": "#eff4ff",
+              "on-error": "#ffffff",
+              "surface": "#f8fafc",
+              "tertiary-container": "#00694c",
+              "primary-container": "#1d4ed8",
+              "inverse-surface": "#213145",
+              "primary-fixed-dim": "#b7c4ff",
+              "primary-fixed": "#dce1ff",
+              "tertiary-fixed-dim": "#7bd8b1",
+              "on-secondary-fixed": "#131b2e",
+              "on-primary-container": "#cad3ff",
+              "on-surface-variant": "#434655",
+              "on-background": "#0b1c30",
+              "on-tertiary": "#ffffff",
+              "tertiary": "#004f38",
+              "tertiary-fixed": "#97f5cc",
+              "surface-container": "#e5eeff",
+              "surface-variant": "#d3e4fe",
+              "primary": "#0037b0",
+              "outline-variant": "#c4c5d7",
+              "on-error-container": "#93000a",
+              "error-container": "#ffdad6",
+              "secondary-container": "#dae2fd",
+              "surface-bright": "#f8fafc",
+              "inverse-on-surface": "#eaf1ff",
+              "on-tertiary-fixed": "#002115",
+              "on-primary": "#ffffff",
+              "surface-container-lowest": "#ffffff",
+              "on-tertiary-fixed-variant": "#00513a",
+              "on-tertiary-container": "#89e7be",
+              "surface-container-highest": "#d3e4fe",
+              "outline": "#747686"
+            },
+            borderRadius: {
+              "DEFAULT": "0.25rem",
+              "lg": "0.5rem",
+              "xl": "0.75rem",
+              "full": "9999px"
+            },
+            spacing: {
+              "gutter": "1.5rem",
+              "margin": "2rem",
+              "gutter-mobile": "1rem",
+              "space-lg": "1.5rem",
+              "space-xs": "0.25rem",
+              "space-xl": "2.5rem",
+              "margin-mobile": "1rem",
+              "space-md": "1rem",
+              "space-sm": "0.5rem"
+            },
+            fontFamily: {
+              "headline-lg": ["Plus Jakarta Sans", "Inter", "sans-serif"],
+              "body-md": ["Inter", "sans-serif"],
+              "body-sm": ["Inter", "sans-serif"],
+              "headline-md": ["Plus Jakarta Sans", "Inter", "sans-serif"],
+              "display": ["Plus Jakarta Sans", "Inter", "sans-serif"],
+              "label-md": ["Inter", "sans-serif"],
+              "body-lg": ["Inter", "sans-serif"],
+              "headline-lg-mobile": ["Plus Jakarta Sans", "Inter", "sans-serif"],
+              "label-sm": ["Inter", "sans-serif"],
+              "code-metric": ["Inter", "monospace"],
+              "headline-sm": ["Plus Jakarta Sans", "Inter", "sans-serif"],
+              "title": ["Plus Jakarta Sans", "Inter", "sans-serif"]
+            },
+            fontSize: {
+              "headline-lg": ["2.25rem", { "lineHeight": "2.75rem", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+              "body-md": ["1rem", { "lineHeight": "1.5rem", "fontWeight": "400" }],
+              "body-sm": ["0.875rem", { "lineHeight": "1.25rem", "fontWeight": "400" }],
+              "headline-md": ["1.5rem", { "lineHeight": "2rem", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+              "display": ["3rem", { "lineHeight": "3.5rem", "letterSpacing": "-0.025em", "fontWeight": "700" }],
+              "label-md": ["0.875rem", { "lineHeight": "1.25rem", "letterSpacing": "0.01em", "fontWeight": "500" }],
+              "body-lg": ["1.125rem", { "lineHeight": "1.75rem", "fontWeight": "400" }],
+              "headline-lg-mobile": ["1.75rem", { "lineHeight": "2.25rem", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+              "label-sm": ["0.75rem", { "lineHeight": "1rem", "letterSpacing": "0.025em", "fontWeight": "600" }],
+              "code-metric": ["0.875rem", { "lineHeight": "1.25rem", "fontWeight": "600" }],
+              "headline-sm": ["1.25rem", { "lineHeight": "1.75rem", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+              "title": ["1.125rem", { "lineHeight": "1.5rem", "letterSpacing": "-0.005em", "fontWeight": "600" }]
+            }
+          }
+        }
+      };
+    </script>
     <link rel="stylesheet" href="styles.css">
   </head>
-  <body>
-    <header class="topbar">
-      <div class="brand-group">
-        <button class="brand" id="brandButton">
-          <svg class="brand-mark" aria-hidden="true" focusable="false" viewBox="0 0 32 36" fill="none">
-            <path d="M16 1.5 29 6v10.1c0 8.3-5.3 14.3-13 18.4C8.3 30.4 3 24.4 3 16.1V6l13-4.5Z" fill="#1D4ED8"/>
-            <path d="m9.7 17.1 4.1 4.1 8.8-9" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="brand-name">Offer<span>Check</span></span>
-        </button>
-        <span class="live-pill">
-          <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
-          Live You.com citations
-        </span>
-      </div>
-      <nav class="page-nav" aria-label="Main navigation">
-        <button class="page-tab active" id="homeTab" type="button" data-view="home" aria-controls="homeView" aria-current="page">Home</button>
-        <button class="page-tab" id="reportTab" type="button" data-view="report" aria-controls="reportView" aria-current="false" disabled>Report</button>
-        <button class="page-tab" id="profileTab" type="button" data-view="profile" aria-controls="profileView" aria-current="false">Profile</button>
-        <button class="page-tab" id="historyTab" type="button" data-view="history" aria-controls="historyView" aria-current="false">History</button>
-        <button class="page-tab" id="savedTab" type="button" data-view="saved" aria-controls="savedView" aria-current="false">Saved</button>
-      </nav>
-      <div class="header-actions">
-        <button class="google-login-button" id="googleLoginButton" type="button">Continue with Google</button>
-        <div class="auth-user-badge hidden" id="authUserBadge">
-          <img class="auth-user-avatar hidden" id="authUserPicture" alt="">
-          <span class="auth-user-details">
-            <strong id="authUserName"></strong>
-            <small id="authUserEmail"></small>
-          </span>
-          <button class="auth-signout" id="signOutButton" type="button">Sign out</button>
+  <body class="bg-surface font-body-md text-on-surface antialiased">
+    <!-- Top Sticky Navigation Bar -->
+    <header class="topbar fixed top-0 left-0 right-0 z-50 bg-surface-container-lowest border-b border-outline-variant/40">
+      <div class="min-h-[7rem] max-w-7xl mx-auto px-margin-mobile sm:px-margin flex flex-col justify-between pt-3 pb-2.5">
+        <div class="flex items-center justify-between gap-gutter">
+          <div class="brand-group flex items-center gap-space-md min-w-0">
+            <button class="brand flex items-center gap-space-sm border-0 bg-transparent p-0" id="brandButton" type="button">
+              <svg class="brand-mark w-8 h-9 shrink-0" aria-hidden="true" focusable="false" viewBox="0 0 32 36" fill="none">
+                <path d="M16 1.5 29 6v10.1c0 8.3-5.3 14.3-13 18.4C8.3 30.4 3 24.4 3 16.1V6l13-4.5Z" fill="#1D4ED8"/>
+                <path d="m9.7 17.1 4.1 4.1 8.8-9" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span class="brand-name font-title text-title text-on-surface tracking-tight font-bold">Offer<span class="text-primary-container">Check</span></span>
+            </button>
+            <span class="live-pill hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-tertiary font-label-sm text-label-sm">
+              <span class="relative flex h-2 w-2" aria-hidden="true">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary-container opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
+              </span>
+              <span>Live You.com citations</span>
+            </span>
+          </div>
+          <div class="header-actions flex items-center gap-space-sm sm:gap-space-md">
+            <button class="text-button inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:bg-surface-container-low hover:text-on-surface transition-colors" id="howButton" type="button" aria-haspopup="dialog" aria-controls="howModal" aria-expanded="false">
+              <span class="material-symbols-outlined text-[18px]">help_outline</span>
+              <span class="hidden md:inline">How it works</span>
+            </button>
+            <div class="flex items-center pl-space-sm border-l border-outline-variant/50 gap-space-sm">
+              <button class="google-login-button inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60 hover:bg-surface-container-low text-on-surface font-label-md text-label-md shadow-sm transition-colors whitespace-nowrap" id="googleLoginButton" type="button">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
+                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"/>
+                </svg>
+                <span>Continue with Google</span>
+              </button>
+              <div class="auth-user-badge hidden flex items-center gap-2" id="authUserBadge">
+                <img class="auth-user-avatar hidden w-8 h-8 rounded-full object-cover ring-1 ring-outline-variant/60" id="authUserPicture" alt="">
+                <span class="auth-user-details hidden sm:flex flex-col text-left">
+                  <strong class="font-label-md text-label-md text-on-surface font-semibold leading-tight max-w-[120px] truncate" id="authUserName"></strong>
+                  <small class="font-label-sm text-label-sm text-on-surface-variant truncate max-w-[140px] leading-tight" id="authUserEmail"></small>
+                </span>
+                <button class="auth-signout text-on-surface-variant hover:text-error text-label-sm font-label-sm px-2 py-1 rounded transition-colors ml-1" id="signOutButton" type="button">Sign out</button>
+              </div>
+              <span class="auth-status hidden text-error font-label-sm text-label-sm max-w-[180px]" id="authStatus" role="status" aria-live="polite"></span>
+            </div>
+          </div>
         </div>
-        <span class="auth-status hidden" id="authStatus" role="status" aria-live="polite"></span>
-        <button class="text-button" id="howButton" type="button" aria-haspopup="dialog" aria-controls="howModal" aria-expanded="false">
-          <svg class="help-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-            <circle cx="10" cy="10" r="7.2" stroke="currentColor" stroke-width="1.6"/>
-            <path d="M8.2 7.7a1.9 1.9 0 1 1 3.2 1.4c-.9.8-1.4 1.1-1.4 2.2m0 2.1h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-          How it works
-        </button>
+        <div class="flex items-center overflow-x-auto pb-0.5 pt-1">
+          <nav class="page-nav inline-flex p-1 rounded-xl bg-surface-container-low gap-1" aria-label="Main navigation">
+            <button class="page-tab active px-3.5 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-colors whitespace-nowrap" id="homeTab" type="button" data-view="home" aria-controls="homeView" aria-current="page">Home</button>
+            <button class="page-tab px-3.5 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-colors whitespace-nowrap" id="reportTab" type="button" data-view="report" aria-controls="reportView" aria-current="false" disabled>Report</button>
+            <button class="page-tab px-3.5 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-colors whitespace-nowrap" id="profileTab" type="button" data-view="profile" aria-controls="profileView" aria-current="false">Profile</button>
+            <button class="page-tab px-3.5 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-colors whitespace-nowrap" id="historyTab" type="button" data-view="history" aria-controls="historyView" aria-current="false">History</button>
+            <button class="page-tab px-3.5 py-1.5 rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-colors whitespace-nowrap" id="savedTab" type="button" data-view="saved" aria-controls="savedView" aria-current="false">Saved</button>
+          </nav>
+        </div>
       </div>
     </header>
 
-    <main>
+    <main class="w-full pt-28 bg-surface min-h-[calc(100vh-80px)]">
+      <!-- ==================== HOME VIEW ==================== -->
       <section class="home-view" id="homeView">
-        <div class="hero">
-          <div class="hero-copy">
-            <span class="eyebrow"><span aria-hidden="true">✦</span> Verify the offer, not just the company</span>
-            <h1>A company can be real.<br>Its <span class="hero-highlight">job offer</span> can still be fake.</h1>
-            <p>Paste an offer. We check domain signatures, recruiter credentials, and deposit demands against live You.com cited sources and show forensic proof.</p>
-            <div class="hero-badges">
-              <span class="hero-badge"><span class="hero-badge-dot"></span>You.com Real-time Corpus</span>
-              <span class="hero-badge"><span class="hero-badge-icon">🔒</span>SPF / DKIM Forensic Audit</span>
-              <span class="hero-badge"><span class="hero-badge-icon">🛡</span>Anti-Impersonation Scanner</span>
+        <div class="w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-space-xl flex flex-col gap-space-xl">
+          <!-- Hero Header Split Section -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-center">
+            <div class="lg:col-span-7 flex flex-col items-start gap-space-md">
+              <!-- Eyebrow Pill -->
+              <div class="inline-flex items-center gap-space-xs px-3.5 py-1.5 rounded-full bg-secondary-container text-on-secondary-container shadow-sm">
+                <span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+                <span class="font-label-sm text-label-sm uppercase tracking-wider font-bold text-primary">Verify the offer, not just the company</span>
+                <span class="material-symbols-outlined text-[14px] text-primary animate-pulse">auto_awesome</span>
+              </div>
+              <!-- Headline & Subtitle -->
+              <h1 class="font-display text-headline-lg-mobile sm:text-display text-on-surface tracking-tight font-extrabold max-w-2xl">
+                A company can be real. <br class="hidden sm:inline">
+                <span class="text-primary-container">Its job offer can still be fake.</span>
+              </h1>
+              <p class="font-body-lg text-body-lg text-on-surface-variant max-w-xl">
+                Paste an offer. We check domain signatures, recruiter credentials, and predatory deposit demands against live You.com sources and show cited proof.
+              </p>
+              <!-- Live Intelligence Badges Stream -->
+              <div class="flex flex-wrap items-center gap-space-sm pt-space-xs">
+                <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm">
+                  <span class="w-2 h-2 rounded-full bg-tertiary"></span>
+                  <span>You.com Real-time Corpus</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm">
+                  <span class="material-symbols-outlined text-[14px] text-primary">security_update_good</span>
+                  <span>SPF / DKIM Forensic Audit</span>
+                </div>
+                <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm">
+                  <span class="material-symbols-outlined text-[14px] text-tertiary">lock</span>
+                  <span>Anti-Impersonation Scanner</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="hero-visual" aria-hidden="true">
-            <svg viewBox="0 0 420 300" role="presentation">
-              <circle class="visual-wash" cx="208" cy="154" r="124"/>
-              <g class="visual-dots">
-                <circle cx="34" cy="113" r="2.4"/><circle cx="51" cy="113" r="2.4"/><circle cx="68" cy="113" r="2.4"/>
-                <circle cx="34" cy="130" r="2.4"/><circle cx="51" cy="130" r="2.4"/><circle cx="68" cy="130" r="2.4"/>
-                <circle cx="34" cy="147" r="2.4"/><circle cx="51" cy="147" r="2.4"/><circle cx="68" cy="147" r="2.4"/>
-              </g>
-              <g class="visual-paper" transform="rotate(6 206 151)">
-                <rect x="91" y="35" width="226" height="218" rx="16"/>
-                <text x="116" y="78">Job Offer</text>
-                <rect x="116" y="99" width="151" height="11" rx="5.5"/>
-                <rect x="116" y="123" width="168" height="11" rx="5.5"/>
-                <rect x="116" y="147" width="142" height="11" rx="5.5"/>
-                <rect x="116" y="171" width="88" height="11" rx="5.5"/>
-                <rect x="116" y="195" width="61" height="11" rx="5.5"/>
-              </g>
-              <circle class="visual-check" cx="230" cy="214" r="25"/>
-              <path d="m219 214 8 8 15-17" class="visual-checkmark"/>
-              <path class="visual-shield" d="M315 113 365 130v38c0 35-22 60-50 75-28-15-50-40-50-75v-38l50-17Z"/>
-              <path d="m292 168 16 16 31-34" class="visual-shield-check"/>
-              <path class="visual-rays" d="m373 102 13-16m-3 31 22-4m-28 25 15 7"/>
-            </svg>
-          </div>
-        </div>
 
-        <div class="input-card">
-          <div class="input-panel-head">
-            <div class="input-panel-title-group">
-              <div class="input-panel-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none">
-                  <path d="M5 2.8h6.5L16 7.3v9.9H5V2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-                  <path d="M11 3v4.5h4.5M7.5 10h6M7.5 13h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
+            <!-- Hero Visual Graphic: Forensic Scan Blueprint -->
+            <div class="lg:col-span-5 relative flex justify-center lg:justify-end" aria-hidden="true">
+              <div class="w-full max-w-md bg-surface-container-lowest rounded-xl p-space-lg shadow-xl relative overflow-hidden border border-outline-variant/30">
+                <div class="absolute -right-12 -top-12 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -left-12 -bottom-12 w-44 h-44 bg-tertiary/10 rounded-full blur-2xl pointer-events-none"></div>
+                <div class="flex items-center justify-between pb-space-sm mb-space-sm">
+                  <div class="flex items-center gap-2">
+                    <span class="h-2.5 w-2.5 rounded-full bg-error"></span>
+                    <span class="h-2.5 w-2.5 rounded-full bg-secondary-fixed-dim"></span>
+                    <span class="h-2.5 w-2.5 rounded-full bg-tertiary"></span>
+                    <span class="font-code-metric text-code-metric text-on-surface-variant uppercase tracking-wider ml-1 text-xs">OFFER_TRACE_ID: #88219</span>
+                  </div>
+                  <span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container-high text-primary font-bold">LIVE TELEMETRY</span>
+                </div>
+                <div class="bg-surface-container-low rounded-lg p-space-md relative flex flex-col gap-space-sm">
+                  <div class="absolute inset-x-0 top-1/3 h-0.5 bg-gradient-to-r from-transparent via-primary-container to-transparent shadow-[0_0_12px_rgba(29,78,216,0.8)] pointer-events-none"></div>
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <div class="w-10 h-10 rounded-lg bg-surface-container-lowest flex items-center justify-center text-primary shadow-sm">
+                        <span class="material-symbols-outlined text-[24px]">description</span>
+                      </div>
+                      <div>
+                        <h4 class="font-title text-title text-on-surface leading-tight font-bold">Employment_Contract.pdf</h4>
+                        <p class="font-body-sm text-body-sm text-on-surface-variant">Claims to be from: Infosys BPM</p>
+                      </div>
+                    </div>
+                    <div class="h-9 w-9 rounded-full bg-error-container text-on-error-container flex items-center justify-center shadow-sm">
+                      <span class="material-symbols-outlined text-[20px]">warning</span>
+                    </div>
+                  </div>
+                  <div class="bg-surface-container-lowest rounded-md p-space-sm flex flex-col gap-1.5 shadow-sm mt-1">
+                    <div class="flex items-center justify-between font-label-sm text-label-sm">
+                      <span class="text-on-surface font-semibold flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-error text-[16px]">domain_verification</span>
+                        Sender Domain Trace
+                      </span>
+                      <span class="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-code-metric text-xs font-bold">MISMATCH</span>
+                    </div>
+                    <div class="font-code-metric text-xs text-on-surface-variant bg-surface-container-low p-2 rounded truncate">
+                      infosys.hr.careers@gmail.com → <span class="text-error font-bold">Free-mail domain</span>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-1">
+                    <div class="flex items-center gap-2">
+                      <div class="w-6 h-6 rounded-full bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center">
+                        <span class="material-symbols-outlined text-[14px]">shield_with_heart</span>
+                      </div>
+                      <span class="font-label-sm text-label-sm text-tertiary font-bold">Fee Request: ₹1,999 (High Risk)</span>
+                    </div>
+                    <div class="flex items-center gap-1 font-code-metric text-xs text-outline">
+                      <span class="material-symbols-outlined text-[14px]">filter_center_focus</span>
+                      <span>CITED</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="mt-space-md pt-space-xs flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm">
+                  <span class="flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[16px] text-primary">policy</span>
+                    Official Fraud Notice Check
+                  </span>
+                  <span class="text-tertiary font-semibold flex items-center gap-0.5">
+                    <span class="material-symbols-outlined text-[14px]">done_all</span>
+                    Cross-checked
+                  </span>
+                </div>
               </div>
-              <div>
-                <label class="field-label" for="offerText">Offer Text</label>
-                <p class="input-panel-sub">Instant parsing of salary, fees, domains &amp; recruiter claims.</p>
-              </div>
-            </div>
-            <div class="input-panel-badges">
-              <span class="input-mode">OFFER INTAKE <b>01</b></span>
-              <span class="ssl-badge">SSL ENCRYPTED</span>
             </div>
           </div>
-          <div class="textarea-frame">
-            <div class="file-attachment hidden" id="fileAttachment" role="status" aria-live="polite">
-              <span class="file-envelope-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none">
-                  <path d="M3 7.5 12 14l9-6.5M4.5 6h15A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-9A1.5 1.5 0 0 1 4.5 6Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </span>
-              <span class="file-attachment-preview">
-                <span class="file-attachment-icon" id="fileAttachmentIcon" aria-hidden="true">FILE</span>
-                <img class="hidden" id="fileAttachmentImage" alt="Attached screenshot thumbnail">
-              </span>
-              <span class="file-attachment-info">
-                <strong id="fileAttachmentName"></strong>
-                <small id="fileAttachmentDetails"></small>
-              </span>
-              <span class="file-attachment-state">
-                <span class="file-attachment-status" id="fileAttachmentStatus"></span>
-                <span class="file-attachment-skeleton hidden" id="fileAttachmentSkeleton" aria-hidden="true">
-                  <i></i><i></i><i></i>
+
+          <!-- Primary Offer Intake Card -->
+          <div class="w-full bg-surface-container-lowest rounded-xl shadow-md p-space-lg sm:p-space-xl flex flex-col gap-space-lg relative overflow-hidden border border-outline-variant/30">
+            <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary via-primary-container to-tertiary"></div>
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-sm">
+              <div class="flex items-center gap-space-sm">
+                <div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary shrink-0">
+                  <span class="material-symbols-outlined text-[20px]">document_scanner</span>
+                </div>
+                <div>
+                  <label class="font-headline-sm text-headline-sm text-on-surface tracking-tight font-bold cursor-pointer" for="offerText">OFFER TEXT</label>
+                  <p class="font-body-sm text-body-sm text-on-surface-variant">Instant parsing of salary, security deposits, corporate domains, and recruiter claims.</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-space-xs flex-wrap">
+                <span class="px-2.5 py-1 rounded bg-surface-container-high text-primary font-code-metric text-label-sm uppercase">OFFER INTAKE 01</span>
+                <span class="px-2.5 py-1 rounded bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-semibold">SSL 256-BIT ENCRYPTED</span>
+              </div>
+            </div>
+
+            <!-- File attachment bar + Textarea -->
+            <div class="flex flex-col gap-space-xs">
+              <div class="rounded-lg bg-surface-container-low/60 p-1.5 border border-outline-variant/40 focus-within:ring-2 focus-within:ring-primary focus-within:bg-surface-container-lowest transition-all">
+                <div class="file-attachment hidden" id="fileAttachment" role="status" aria-live="polite">
+                  <span class="file-envelope-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <path d="M3 7.5 12 14l9-6.5M4.5 6h15A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-9A1.5 1.5 0 0 1 4.5 6Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </span>
+                  <span class="file-attachment-preview">
+                    <span class="file-attachment-icon" id="fileAttachmentIcon" aria-hidden="true">FILE</span>
+                    <img class="hidden" id="fileAttachmentImage" alt="Attached screenshot thumbnail">
+                  </span>
+                  <span class="file-attachment-info">
+                    <strong id="fileAttachmentName"></strong>
+                    <small id="fileAttachmentDetails"></small>
+                  </span>
+                  <span class="file-attachment-state">
+                    <span class="file-attachment-status" id="fileAttachmentStatus"></span>
+                    <span class="file-attachment-skeleton hidden" id="fileAttachmentSkeleton" aria-hidden="true">
+                      <i></i><i></i><i></i>
+                    </span>
+                  </span>
+                  <button class="file-attachment-remove" id="removeAttachment" type="button" aria-label="Remove attachment">Remove</button>
+                </div>
+                <textarea class="w-full bg-transparent resize-y p-space-md text-on-surface placeholder:text-outline font-body-md text-body-md focus:outline-none leading-relaxed" id="offerText" aria-label="Offer text" rows="6" placeholder="Paste the message, job listing, or recruiter email here...">Congratulations! You are selected for Remote AI Internship at Infosys. Stipend Rs 45,000/month. No interview needed. Pay registration fee Rs 1,999 (refundable) today to confirm your seat. Contact HR Rohit on WhatsApp. Mail: infosys.hr.careers@gmail.com</textarea>
+              </div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant px-1">Keep the original wording for a more specific check.</p>
+            </div>
+
+            <!-- Collapsible Optional Details -->
+            <details class="optional-details w-full bg-surface-container-low rounded-lg p-space-md">
+              <summary class="flex items-center justify-between cursor-pointer list-none font-title text-title text-on-surface font-semibold">
+                <span class="flex items-center gap-space-sm">
+                  <span class="material-symbols-outlined text-primary">tune</span>
+                  <span>Add details (optional)</span>
+                  <span class="font-label-sm text-label-sm text-on-surface-variant px-2 py-0.5 rounded-full bg-surface-container-high font-normal">Improves confidence</span>
                 </span>
-              </span>
-              <button class="file-attachment-remove" id="removeAttachment" type="button" aria-label="Remove attachment">Remove</button>
-            </div>
-            <textarea id="offerText" aria-label="Offer text" placeholder="Paste the message, job listing, or recruiter email here...">Congratulations! You are selected for Remote AI Internship at Infosys. Stipend Rs 45,000/month. No interview needed. Pay registration fee Rs 1,999 (refundable) today to confirm your seat. Contact HR Rohit on WhatsApp. Mail: infosys.hr.careers@gmail.com</textarea>
-          </div>
-          <p class="input-hint">Keep the original wording for a more specific check.</p>
-          <details class="optional-details">
-            <summary>Add details (optional)</summary>
-            <div class="optional-fields">
-              <input id="companyInput" placeholder="Company" value="Infosys">
-              <input id="recruiterInput" placeholder="Recruiter">
-              <input id="roleInput" placeholder="Role" value="Remote AI Internship">
-              <input id="urlInput" placeholder="Company website URL" value="https://www.infosys.com">
-              <input id="domainInput" placeholder="Company domain" value="infosys.com">
-            </div>
-          </details>
-          <div class="input-actions">
-            <div class="input-tools">
-              <button class="outline-button" id="pasteScreenshot">
-                <svg class="button-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-                  <rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
-                  <path d="M7 17h6m-3-3.5V17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                </svg>
-                Share screen
-              </button>
-              <button class="outline-button" id="uploadButton">
-                <svg class="button-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-                  <path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                Upload
-              </button>
-              <button class="outline-button" id="gmailButton">
-                <svg class="button-icon gmail-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M2.5 5.5v12.1c0 .8.6 1.4 1.4 1.4h2.3V9.2L2.5 6.4v-.9Z"/>
-                  <path fill="#34A853" d="M17.8 9.2V19h2.3c.8 0 1.4-.6 1.4-1.4V5.5l-3.7 2.8Z"/>
-                  <path fill="#FBBC04" d="M6.2 16.2V19h11.6v-2.8L12 20.4l-5.8-4.2Z"/>
-                  <path fill="#EA4335" d="m2.5 5.5 9.5 7 9.5-7v-.7c0-1.4-1.6-2.1-2.7-1.3L12 9 5.2 4.3c-1.1-.8-2.7-.1-2.7 1.3v-.1Z"/>
-                </svg>
-                <span id="gmailButtonLabel">Connect Gmail</span>
-              </button>
-            </div>
-            <button class="primary-button" id="checkButton">Check offer</button>
-          </div>
-        </div>
+                <span class="material-symbols-outlined text-on-surface-variant">expand_more</span>
+              </summary>
+              <div class="optional-fields grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-space-md pt-space-md border-t border-outline-variant/30">
+                <input class="w-full px-3 py-2 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary" id="companyInput" placeholder="Company" value="Infosys">
+                <input class="w-full px-3 py-2 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary" id="recruiterInput" placeholder="Recruiter">
+                <input class="w-full px-3 py-2 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary" id="roleInput" placeholder="Role" value="Remote AI Internship">
+                <input class="w-full px-3 py-2 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary" id="urlInput" placeholder="Company website URL" value="https://www.infosys.com">
+                <input class="w-full px-3 py-2 bg-surface-container-lowest text-on-surface font-body-sm text-body-sm rounded-lg border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary" id="domainInput" placeholder="Company domain" value="infosys.com">
+              </div>
+            </details>
 
-        <div class="presets" aria-label="Example offers">
-          <span>Try an example:</span>
-          <button data-preset="fee">
-            <svg class="preset-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-              <rect x="3" y="6" width="14" height="10.5" rx="1.8" stroke="currentColor" stroke-width="1.5"/>
-              <path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3h3A1.5 1.5 0 0 1 13 4.5V6m-10 4h14m-8-1v2h2V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Fake fee offer
-          </button>
-          <button data-preset="whatsapp">
-            <svg class="preset-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-              <path d="M3.3 16.7 4.4 13a6.7 6.7 0 1 1 2.3 2.3l-3.4 1.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-              <path d="M7.2 7.1c.3-.4.7-.3.9.1l.5 1.1c.1.3.1.5-.2.8l-.4.4c.5 1 1.2 1.7 2.2 2.2l.4-.5c.2-.2.5-.3.8-.1l1 .5c.4.2.5.6.2.9-.4.6-.9.9-1.6.8-2.1-.3-4.7-2.9-5-5-.1-.5.3-1 .7-1.2Z" fill="currentColor"/>
-            </svg>
-            Fake WhatsApp job
-          </button>
-          <button data-preset="no_fee">
-            <svg class="preset-icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-              <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.5"/>
-              <path d="m5 5 10 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
-            No-fee offer
-          </button>
-        </div>
-        <p class="demo-disclaimer">
-          <svg aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-            <path d="M10 2.2 16.2 4v4.8c0 4-2.5 6.9-6.2 8.9-3.7-2-6.2-4.9-6.2-8.9V4l6.2-1.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <path d="m7.4 9.7 1.7 1.7 3.6-3.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          Demo offers are fictional impersonation scenarios, not claims about Infosys.
-        </p>
-        <p class="error-note hidden" id="errorNote" role="alert"></p>
-        <p class="capture-status hidden" id="captureStatus" role="status" aria-live="polite"></p>
-        <div class="trust-motto-card">
-          <div class="trust-motto-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M12 1 20.5 4v7.5c0 5.5-3.5 9.5-8.5 11.5-5-2-8.5-6-8.5-11.5V4L12 1Z" fill="currentColor" opacity=".15"/>
-              <path d="M12 1 20.5 4v7.5c0 5.5-3.5 9.5-8.5 11.5-5-2-8.5-6-8.5-11.5V4L12 1Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-              <path d="m8.5 12.5 2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-            </svg>
+            <!-- Action Buttons Bar + Compact Primary CTA -->
+            <div class="flex flex-wrap items-center justify-between gap-space-md pt-space-xs">
+              <div class="flex flex-wrap items-center gap-space-sm">
+                <button class="outline-button inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors shadow-sm" id="pasteScreenshot" type="button">
+                  <span class="material-symbols-outlined text-[18px] text-primary">screen_share</span>
+                  <span>Share screen</span>
+                </button>
+                <button class="outline-button inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors shadow-sm" id="uploadButton" type="button">
+                  <span class="material-symbols-outlined text-[18px] text-primary">upload_file</span>
+                  <span>Upload</span>
+                </button>
+                <button class="outline-button inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors shadow-sm" id="gmailButton" type="button">
+                  <svg class="w-[18px] h-[18px] shrink-0" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M2.5 5.5v12.1c0 .8.6 1.4 1.4 1.4h2.3V9.2L2.5 6.4v-.9Z"/>
+                    <path fill="#34A853" d="M17.8 9.2V19h2.3c.8 0 1.4-.6 1.4-1.4V5.5l-3.7 2.8Z"/>
+                    <path fill="#FBBC04" d="M6.2 16.2V19h11.6v-2.8L12 20.4l-5.8-4.2Z"/>
+                    <path fill="#EA4335" d="m2.5 5.5 9.5 7 9.5-7v-.7c0-1.4-1.6-2.1-2.7-1.3L12 9 5.2 4.3c-1.1-.8-2.7-.1-2.7 1.3v-.1Z"/>
+                  </svg>
+                  <span id="gmailButtonLabel">Connect Gmail</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-space-md">
+                <div class="hidden md:flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm">
+                  <span class="material-symbols-outlined text-[16px] text-tertiary">lock_reset</span>
+                  <span>Zero logs stored without consent</span>
+                </div>
+                <button class="primary-button w-auto inline-flex items-center justify-center gap-2 bg-primary-container hover:bg-primary text-on-primary py-2.5 px-6 rounded-lg font-title text-title font-bold shadow-md hover:shadow-lg transition-all active:scale-[0.99] whitespace-nowrap" id="checkButton" type="button">Check offer</button>
+              </div>
+            </div>
           </div>
-          <div class="trust-motto-text">
-            <strong>"We never say safe. We only say what we could confirm."</strong>
-            <span>Forensic analysis cross-references live You.com results, SPF/DKIM signals, and scam pattern data.</span>
+
+          <!-- Below Intake Card: Sample Scenarios -->
+          <div class="flex flex-col gap-space-md">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
+              <div class="flex items-center gap-2 text-on-surface">
+                <span class="material-symbols-outlined text-primary text-[20px]">bolt</span>
+                <span class="font-title text-title font-bold">Try an example:</span>
+              </div>
+              <span class="font-label-sm text-label-sm text-on-surface-variant">Click any preset to prefill and inspect forensic markers</span>
+            </div>
+            <div class="presets grid grid-cols-1 md:grid-cols-3 gap-gutter" aria-label="Example offers">
+              <button class="scenario-preset-card text-left p-space-md rounded-xl bg-surface-container-lowest hover:bg-surface-container-low shadow-sm hover:shadow-md border border-outline-variant/30 transition-all flex flex-col gap-space-xs group" data-preset="fee" type="button">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-bold">
+                    <span class="w-1.5 h-1.5 rounded-full bg-error"></span>
+                    Fake fee offer
+                  </span>
+                  <span class="material-symbols-outlined text-outline group-hover:text-error transition-colors text-[20px]">send_time_extension</span>
+                </div>
+                <h4 class="font-title text-title text-on-surface font-semibold group-hover:text-primary transition-colors">Infosys Remote AI Internship: ₹1,999 Registration Fee</h4>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">Demands refundable registration fee via WhatsApp &amp; Gmail recruiter address without interview.</p>
+              </button>
+              <button class="scenario-preset-card text-left p-space-md rounded-xl bg-surface-container-lowest hover:bg-surface-container-low shadow-sm hover:shadow-md border border-outline-variant/30 transition-all flex flex-col gap-space-xs group" data-preset="whatsapp" type="button">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold">
+                    <span class="material-symbols-outlined text-[14px] text-tertiary">chat</span>
+                    Fake WhatsApp job
+                  </span>
+                  <span class="material-symbols-outlined text-outline group-hover:text-tertiary transition-colors text-[20px]">smart_toy</span>
+                </div>
+                <h4 class="font-title text-title text-on-surface font-semibold group-hover:text-primary transition-colors">Part-Time WhatsApp Task &amp; Deposit Trap</h4>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">Out-of-band WhatsApp/Telegram recruitment promising daily payouts with security deposit.</p>
+              </button>
+              <button class="scenario-preset-card text-left p-space-md rounded-xl bg-surface-container-lowest hover:bg-surface-container-low shadow-sm hover:shadow-md border border-outline-variant/30 transition-all flex flex-col gap-space-xs group" data-preset="no_fee" type="button">
+                <div class="flex items-center justify-between">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
+                    <span class="material-symbols-outlined text-[14px]">verified</span>
+                    No-fee offer
+                  </span>
+                  <span class="material-symbols-outlined text-outline group-hover:text-tertiary transition-colors text-[20px]">check_circle</span>
+                </div>
+                <h4 class="font-title text-title text-on-surface font-semibold group-hover:text-primary transition-colors">Standard Corporate Engineering Offer</h4>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">Formal company domain, zero advance fees, verifiable careers portal reference.</p>
+              </button>
+            </div>
+            <!-- Institutional Notice -->
+            <div class="demo-disclaimer p-space-md rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm text-body-sm flex items-center gap-3 border border-outline-variant/30">
+              <span class="material-symbols-outlined text-outline text-[20px] shrink-0">info</span>
+              <span><strong class="font-semibold text-on-surface">Notice:</strong> Demo offers are fictional impersonation scenarios, not claims about Infosys.</span>
+            </div>
           </div>
-          <span class="trust-motto-badge"><span class="live-dot-inline"></span>Zero false-positive target</span>
+
+          <p class="error-note hidden text-error font-body-sm text-body-sm" id="errorNote" role="alert"></p>
+          <p class="capture-status hidden text-on-surface-variant font-body-sm text-body-sm" id="captureStatus" role="status" aria-live="polite"></p>
+
+          <!-- Trust Footer Motto Card -->
+          <div class="w-full bg-surface-container-high rounded-xl p-space-lg flex flex-col sm:flex-row items-center justify-between gap-space-md shadow-sm">
+            <div class="flex items-center gap-space-md">
+              <div class="w-12 h-12 rounded-full bg-surface-container-lowest text-primary flex items-center justify-center shadow-sm shrink-0">
+                <span class="material-symbols-outlined text-[28px]" style="font-variation-settings: 'FILL' 1;">enhanced_encryption</span>
+              </div>
+              <div class="flex flex-col">
+                <span class="font-headline-sm text-headline-sm text-on-surface font-bold">“We never say safe. We only say what we could confirm.”</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant">Forensic analysis cross-references live You.com sources, SPF/DKIM headers, and official company fraud notices.</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-space-sm shrink-0">
+              <div class="px-3 py-1.5 rounded-full bg-surface-container-lowest text-on-surface font-code-metric text-label-sm flex items-center gap-1.5 shadow-sm">
+                <span class="w-2 h-2 rounded-full bg-tertiary"></span>
+                <span>Zero false-positive target</span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
+      <!-- ==================== REPORT VIEW ==================== -->
       <section class="report-view hidden" id="reportView" aria-label="Offer report">
-        <div class="report-page-heading">
-          <div>
-            <span class="eyebrow">OFFER CHECK / REPORT</span>
-            <h1>Your report</h1>
-            <p>Review the findings, sources, and recommended next steps.</p>
+        <div class="w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-space-lg flex flex-col gap-space-lg">
+          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-md pb-space-xs border-b border-outline-variant/30">
+            <div class="flex flex-col gap-1.5">
+              <div class="inline-flex items-center gap-2 self-start px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm tracking-wide uppercase">
+                <span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">shield</span>
+                <span>OFFER CHECK / REPORT</span>
+              </div>
+              <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Your report</h1>
+              <p class="font-body-md text-body-md text-on-surface-variant">Review the findings, sources, and recommended next steps.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-space-sm">
+              <button class="secondary-button hidden inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label-md text-label-md shadow-sm border border-outline-variant/40 transition-all" id="toggleSaveCurrentReport" type="button">Save report</button>
+            </div>
           </div>
-          <button class="secondary-button hidden" id="toggleSaveCurrentReport" type="button">Save report</button>
-        </div>
-        <p class="workspace-status" id="reportStorageStatus" role="status" aria-live="polite"></p>
+          <p class="workspace-status text-tertiary font-body-sm text-body-sm" id="reportStorageStatus" role="status" aria-live="polite"></p>
 
-      <section class="investigating-view hidden" id="investigatingView">
-        <div class="investigation-layout">
-          <article class="card offer-card">
-            <h2>Your offer</h2>
-            <p id="investigationOffer"></p>
-          </article>
-          <article class="card progress-card">
-            <h2>Checking this offer</h2>
-            <div id="progressSteps" class="progress-steps"></div>
-            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-          </article>
+          <!-- Investigating View -->
+          <section class="investigating-view hidden" id="investigatingView">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+              <article class="lg:col-span-5 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 offer-card">
+                <h2 class="font-headline-sm text-headline-sm text-on-surface mb-3 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]">description</span>
+                  Your offer
+                </h2>
+                <p class="font-body-sm text-body-sm text-on-surface-variant whitespace-pre-wrap leading-relaxed" id="investigationOffer"></p>
+              </article>
+              <article class="lg:col-span-7 bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 progress-card">
+                <h2 class="font-headline-sm text-headline-sm text-on-surface mb-4 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]">travel_explore</span>
+                  Checking this offer
+                </h2>
+                <div id="progressSteps" class="progress-steps"></div>
+                <div class="progress-track mt-6"><div class="progress-fill" id="progressFill"></div></div>
+              </article>
+            </div>
+          </section>
+
+          <!-- Result View -->
+          <section class="result-view hidden flex flex-col gap-space-lg" id="resultView">
+            <!-- Top Summary Row (Verdict Card + Profile Relevance Card) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-stretch">
+              <div id="verdictCard" class="verdict-card lg:col-span-8"></div>
+              <article id="relevanceCard" class="relevance-card lg:col-span-4 rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col justify-between gap-space-sm"></article>
+            </div>
+
+            <!-- Live Status Strip -->
+            <p class="result-source-status" id="demoFallbackNote" role="status"></p>
+            <p class="email-metadata-note hidden font-code-metric text-label-sm text-on-surface-variant bg-surface-container-low px-4 py-2 rounded-lg" id="emailMetadataNote"></p>
+
+            <!-- Two-Column Detail Section: Your offer + What we checked -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+              <article class="lg:col-span-5 rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-md offer-card">
+                <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[20px]">description</span>
+                    <h2 class="font-headline-sm text-headline-sm text-on-surface m-0">Your offer</h2>
+                  </div>
+                </div>
+                <p class="highlighted-offer font-body-sm text-body-sm leading-relaxed text-on-surface whitespace-pre-wrap" id="highlightedOffer"></p>
+              </article>
+              <article class="lg:col-span-7 rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-md ledger-card">
+                <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[20px]">fact_check</span>
+                    <h2 class="font-headline-sm text-headline-sm text-on-surface m-0">What we checked</h2>
+                  </div>
+                </div>
+                <div id="claimLedger" class="flex flex-col gap-2.5"></div>
+                <div class="pt-2 border-t border-surface-container flex items-center justify-between">
+                  <span class="font-body-sm text-body-sm text-on-surface-variant">Inspect all retrieved URLs and snippets.</span>
+                  <button class="secondary-button inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-container text-primary font-label-sm text-label-sm font-semibold hover:bg-surface-container-high transition-colors" id="viewSourcesButton" type="button">View all sources</button>
+                </div>
+              </article>
+            </div>
+
+            <!-- Three-Column Bottom Grid: Do this now, We could not confirm, Ask the recruiter -->
+            <div class="action-grid grid grid-cols-1 md:grid-cols-3 gap-gutter items-stretch">
+              <article class="rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-sm">
+                <div class="flex items-center gap-2 pb-2 border-b border-surface-container">
+                  <span class="material-symbols-outlined text-error text-[22px]">notification_important</span>
+                  <h2 class="font-headline-sm text-headline-sm text-on-surface m-0">Do this now</h2>
+                </div>
+                <ol id="doNowList" class="space-y-2 text-body-sm text-on-surface-variant pl-5 m-0"></ol>
+              </article>
+              <article class="rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-sm">
+                <div class="flex items-center gap-2 pb-2 border-b border-surface-container">
+                  <span class="material-symbols-outlined text-outline text-[22px]">help_center</span>
+                  <h2 class="font-headline-sm text-headline-sm text-on-surface m-0">We could not confirm</h2>
+                </div>
+                <ul class="cant-list space-y-2 text-body-sm text-on-surface-variant m-0" id="cantVerifyList"></ul>
+              </article>
+              <article class="rounded-xl bg-surface-container-lowest p-space-lg shadow-sm border border-outline-variant/30 flex flex-col justify-between gap-space-sm">
+                <div class="flex flex-col gap-space-sm">
+                  <div class="flex items-center justify-between pb-2 border-b border-surface-container">
+                    <div class="flex items-center gap-2">
+                      <span class="material-symbols-outlined text-primary text-[22px]">chat_bubble_outline</span>
+                      <h2 class="font-headline-sm text-headline-sm text-on-surface m-0">Ask the recruiter</h2>
+                    </div>
+                    <span class="font-label-sm text-label-sm text-outline">1-Click Copy</span>
+                  </div>
+                  <div id="askList" class="flex flex-col gap-2"></div>
+                </div>
+                <p class="card-note font-label-sm text-label-sm text-outline m-0 pt-2 border-t border-surface-container">A real recruiter will not mind these questions.</p>
+              </article>
+            </div>
+          </section>
         </div>
       </section>
 
-      <section class="result-view hidden" id="resultView">
-        <div class="analysis-summary-grid">
-          <div id="verdictCard" class="verdict-card"></div>
-          <article id="relevanceCard" class="card relevance-card"></article>
-        </div>
-        <p class="result-source-status" id="demoFallbackNote" role="status"></p>
-        <p class="email-metadata-note hidden" id="emailMetadataNote"></p>
-
-        <div class="result-layout">
-          <article class="card offer-card">
-            <h2>Your offer</h2>
-            <p class="highlighted-offer" id="highlightedOffer"></p>
-          </article>
-          <article class="card ledger-card">
-            <h2>What we checked</h2>
-            <div id="claimLedger"></div>
-            <button class="secondary-button" id="viewSourcesButton">View all sources</button>
-          </article>
-        </div>
-
-        <div class="action-grid">
-          <article class="card">
-            <h2>Do this now</h2>
-            <ol id="doNowList"></ol>
-          </article>
-          <article class="card">
-            <h2>We could not confirm</h2>
-            <ul class="cant-list" id="cantVerifyList"></ul>
-          </article>
-          <article class="card">
-            <h2>Ask the recruiter</h2>
-            <div id="askList"></div>
-            <p class="card-note">A real recruiter will not mind these questions.</p>
-          </article>
-        </div>
-      </section>
-      </section>
-
+      <!-- ==================== PROFILE VIEW ==================== -->
       <section class="workspace-view hidden" id="profileView" aria-label="User profile">
-        <div class="report-page-heading">
-          <div>
-            <span class="eyebrow">PERSONALIZE YOUR CHECKS</span>
-            <h1>Your profile</h1>
-            <p>Set target roles and skills to see how closely each offer matches.</p>
+        <div class="max-w-7xl mx-auto w-full px-margin-mobile sm:px-margin py-space-xl flex flex-col gap-space-xl">
+          <!-- Header -->
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+            <div class="flex flex-col gap-space-xs max-w-2xl">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary w-fit">
+                <span class="material-symbols-outlined text-[15px]" style="font-variation-settings: 'FILL' 1;">tune</span>
+                <span class="font-label-sm text-label-sm uppercase tracking-wider font-bold">PERSONALIZE YOUR CHECKS</span>
+              </div>
+              <h1 class="font-headline-lg text-headline-lg text-on-surface">Your profile</h1>
+              <p class="font-body-lg text-body-lg text-on-surface-variant">Set target roles and skills to see how closely each offer matches.</p>
+            </div>
+            <div class="flex items-center gap-space-sm bg-surface-container-low px-4 py-2 rounded-xl shadow-sm">
+              <div class="relative flex h-2.5 w-2.5">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary-container opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-tertiary"></span>
+              </div>
+              <div class="flex flex-col">
+                <span class="font-label-sm text-label-sm text-on-surface font-semibold">Active Session Mode</span>
+                <span class="font-body-sm text-body-sm text-on-surface-variant">Profile relevance scoring</span>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="card profile-card">
-          <div class="google-prompt hidden" id="profileGooglePrompt">
-            <p>Sign in with Google to keep this profile tied to your account. Guest data stays in this browser; shared database storage enables cross-device sync.</p>
-            <button class="google-login-button google-prompt-button" type="button">Continue with Google</button>
+
+          <!-- Account Sync Callout Banner -->
+          <div class="google-prompt hidden relative overflow-hidden rounded-xl bg-surface-container-low p-space-lg shadow-sm border border-outline-variant/40" id="profileGooglePrompt">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-lg">
+              <div class="flex items-start gap-space-md max-w-3xl">
+                <div class="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0 shadow-sm">
+                  <span class="material-symbols-outlined text-[26px]">cloud_sync</span>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <div class="flex items-center gap-2.5 flex-wrap">
+                    <span class="font-headline-sm text-headline-sm text-on-surface font-bold">Sync across devices &amp; safeguard reports</span>
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">Local Session Active</span>
+                  </div>
+                  <p class="font-body-md text-body-md text-on-surface-variant m-0">
+                    Sign in with Google to keep this profile tied to your account. Guest data stays in this browser; shared database storage enables cross-device sync.
+                  </p>
+                </div>
+              </div>
+              <button class="google-login-button google-prompt-button shrink-0 inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-md text-label-md shadow-sm border border-outline-variant/50 transition-all" type="button">Continue with Google</button>
+            </div>
           </div>
-          <div class="profile-fields">
-            <label>Name <input id="profileName" maxlength="100" autocomplete="name" placeholder="Your name"></label>
-            <label>Headline <input id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student"></label>
-            <label>Target roles <textarea id="profileRoles" rows="4" placeholder="One role per line&#10;Data analyst&#10;Product analyst"></textarea></label>
-            <label>Key skills <input id="profileSkills" placeholder="Python, SQL, analytics"></label>
-            <label>Preferred locations <input id="profileLocations" placeholder="Bengaluru, Remote"></label>
-            <label>Preferred work mode
-              <select id="profileWorkMode">
-                <option value="">No preference</option>
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="On-site">On-site</option>
-              </select>
-            </label>
-            <label class="profile-wide">Notes <textarea id="profileNotes" rows="3" maxlength="2000" placeholder="Optional context about the roles you want"></textarea></label>
+
+          <!-- 2-Column Grid: Form Card (8 cols) + Vigilance Sidecar (4 cols) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+            <div class="lg:col-span-8 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 flex flex-col">
+              <div class="p-space-lg bg-surface-container-low/50 rounded-t-xl flex items-center justify-between border-b border-outline-variant/20">
+                <div class="flex items-center gap-space-sm">
+                  <span class="material-symbols-outlined text-primary text-[20px]">badge</span>
+                  <span class="font-headline-sm text-headline-sm text-on-surface font-bold">Target Candidate Profile</span>
+                </div>
+                <span class="font-label-sm text-label-sm text-on-surface-variant">Used across OfferCheck detectors</span>
+              </div>
+              <div class="p-space-lg flex flex-col gap-space-lg">
+                <div class="profile-fields grid grid-cols-1 md:grid-cols-2 gap-space-lg">
+                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                    <span>Name</span>
+                    <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileName" maxlength="100" autocomplete="name" placeholder="Your name">
+                  </label>
+                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                    <span>Headline</span>
+                    <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student">
+                  </label>
+                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                    <span>Target roles</span>
+                    <textarea class="w-full p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileRoles" rows="4" placeholder="One role per line&#10;Data analyst&#10;Product analyst"></textarea>
+                  </label>
+                  <div class="flex flex-col gap-space-md">
+                    <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                      <span>Key skills</span>
+                      <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileSkills" placeholder="Python, SQL, analytics">
+                    </label>
+                    <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                      <span>Preferred locations</span>
+                      <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileLocations" placeholder="Bengaluru, Remote">
+                    </label>
+                  </div>
+                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                    <span>Preferred work mode</span>
+                    <select class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileWorkMode">
+                      <option value="">No preference</option>
+                      <option value="Remote">Remote</option>
+                      <option value="Hybrid">Hybrid</option>
+                      <option value="On-site">On-site</option>
+                    </select>
+                  </label>
+                  <label class="profile-wide md:col-span-2 flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
+                    <span>Notes</span>
+                    <textarea class="w-full p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileNotes" rows="3" maxlength="2000" placeholder="Optional context about the roles you want"></textarea>
+                  </label>
+                </div>
+                <div class="profile-footer pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-md border-t border-outline-variant/20">
+                  <p class="card-note font-body-sm text-body-sm text-on-surface-variant m-0">Profile and reports stay in this browser unless you configure shared database storage. Avoid shared devices.</p>
+                  <button class="primary-button w-auto inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md font-bold hover:bg-primary transition-all shadow-sm whitespace-nowrap" id="saveProfileButton" type="button">
+                    <span class="material-symbols-outlined text-[18px]">save</span>
+                    <span>Save profile</span>
+                  </button>
+                </div>
+                <p class="workspace-status text-tertiary font-body-sm text-body-sm m-0" id="profileStatus" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+
+            <!-- Right Column Sidecar: Vigilance Safeguards -->
+            <div class="lg:col-span-4 flex flex-col gap-space-lg">
+              <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-sm">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]">policy</span>
+                  <span class="font-title text-title text-on-surface font-bold">Vigilance Safeguards</span>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Your candidate details are never broadcast to recruiters or shared with job boards. Data is used exclusively to compute offer-to-profile relevance.
+                </p>
+                <div class="flex flex-col gap-2 pt-2">
+                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
+                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
+                    <span>Deterministic relevance matching</span>
+                  </div>
+                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
+                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
+                    <span>Supports multi-role targeting</span>
+                  </div>
+                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
+                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
+                    <span>Account-scoped when signed in</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="profile-footer">
-            <p class="card-note">Profile and reports stay in this browser unless you configure shared database storage. Avoid shared devices.</p>
-            <button class="primary-button" id="saveProfileButton" type="button">Save profile</button>
-          </div>
-          <p class="workspace-status" id="profileStatus" role="status" aria-live="polite"></p>
         </div>
       </section>
 
+      <!-- ==================== HISTORY VIEW ==================== -->
       <section class="workspace-view hidden" id="historyView" aria-label="Report history">
-        <div class="report-page-heading">
-          <div><span class="eyebrow">YOUR CHECKS</span><h1>Report history</h1><p>Past offer checks for your current session.</p></div>
-          <button class="secondary-button" id="clearHistoryButton" type="button">Clear history</button>
+        <div class="max-w-7xl mx-auto w-full px-margin-mobile sm:px-margin py-space-xl flex flex-col gap-space-lg">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-space-md pb-space-sm border-b border-outline-variant/30">
+            <div class="flex flex-col gap-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container text-primary font-label-sm text-label-sm tracking-wider uppercase font-semibold w-fit">
+                <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                <span>YOUR CHECKS</span>
+              </div>
+              <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight mt-1">Report history</h1>
+              <p class="font-body-md text-body-md text-on-surface-variant">Past offer checks for your current session.</p>
+            </div>
+            <button class="secondary-button inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-surface-container-lowest hover:bg-error-container/30 hover:text-error text-on-surface font-label-md text-label-md shadow-sm border border-outline-variant/40 transition-colors" id="clearHistoryButton" type="button">
+              <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+              <span>Clear history</span>
+            </button>
+          </div>
+          <div class="report-list flex flex-col gap-space-md" id="historyList"></div>
         </div>
-        <div class="report-list" id="historyList"></div>
       </section>
 
+      <!-- ==================== SAVED VIEW ==================== -->
       <section class="workspace-view hidden" id="savedView" aria-label="Saved reports">
-        <div class="report-page-heading">
-          <div><span class="eyebrow">BOOKMARKED CHECKS</span><h1>Saved reports</h1><p>Reports you chose to keep for later.</p></div>
+        <div class="max-w-7xl mx-auto w-full px-margin-mobile sm:px-margin py-space-xl flex flex-col gap-space-lg">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-space-md pb-space-sm border-b border-outline-variant/30">
+            <div class="flex flex-col gap-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container text-primary font-label-sm text-label-sm tracking-wider uppercase font-semibold w-fit">
+                <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                <span>BOOKMARKED CHECKS</span>
+              </div>
+              <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight mt-1">Saved reports</h1>
+              <p class="font-body-md text-body-md text-on-surface-variant">Reports you chose to keep for later.</p>
+            </div>
+          </div>
+
+          <div class="google-prompt hidden relative overflow-hidden rounded-xl bg-surface-container-lowest p-5 shadow-sm border border-outline-variant/40" id="savedGooglePrompt">
+            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-primary"></div>
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md pl-2">
+              <div class="flex items-start sm:items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-primary">
+                  <span class="material-symbols-outlined text-[26px]">cloud_sync</span>
+                </div>
+                <p class="font-body-sm text-body-sm text-on-surface-variant m-0">Sign in with Google to keep saved reports tied to your account. Guest reports stay in this browser; shared database storage enables cross-device sync.</p>
+              </div>
+              <button class="google-login-button google-prompt-button shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-all" type="button">Continue with Google</button>
+            </div>
+          </div>
+
+          <div class="report-list flex flex-col gap-space-md" id="savedList"></div>
         </div>
-        <div class="google-prompt hidden" id="savedGooglePrompt">
-          <p>Sign in with Google to keep saved reports tied to your account. Guest reports stay in this browser; shared database storage enables cross-device sync.</p>
-          <button class="google-login-button google-prompt-button" type="button">Continue with Google</button>
-        </div>
-        <div class="report-list" id="savedList"></div>
       </section>
     </main>
 
-    <div class="overlay hidden" id="overlay"></div>
-    <aside class="sources-drawer hidden" id="sourcesDrawer" aria-label="Sources">
-      <div class="drawer-header">
-        <h2>Sources we used</h2>
-        <button class="icon-button" id="closeSources" aria-label="Close sources">×</button>
+    <!-- Overlay & Sources Drawer -->
+    <div class="overlay hidden fixed inset-0 bg-inverse-surface/40 backdrop-blur-sm z-40" id="overlay"></div>
+    <aside class="sources-drawer hidden fixed z-50 right-0 top-0 bottom-0 w-[min(480px,93vw)] bg-surface-container-lowest border-l border-outline-variant/40 p-6 overflow-y-auto shadow-2xl" id="sourcesDrawer" aria-label="Sources">
+      <div class="drawer-header flex justify-between items-center pb-4 mb-4 border-b border-outline-variant/30">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-[22px]">library_books</span>
+          <h2 class="font-headline-sm text-headline-sm text-on-surface m-0 font-bold">Sources we used</h2>
+        </div>
+        <button class="icon-button w-9 h-9 rounded-lg bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container flex items-center justify-center" id="closeSources" type="button" aria-label="Close sources">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
       </div>
-      <div id="sourceList"></div>
-      <p class="drawer-note">Sources are linked as relevant context. Open each one to verify what it says.</p>
+      <div id="sourceList" class="flex flex-col gap-3"></div>
+      <p class="drawer-note font-body-sm text-body-sm text-on-surface-variant mt-4 pt-3 border-t border-outline-variant/30">Sources are linked as relevant context. Open each one to verify what it says.</p>
     </aside>
 
-    <div class="modal-backdrop hidden" id="howModalBackdrop">
-      <section class="how-modal" id="howModal" role="dialog" aria-modal="true" aria-labelledby="howModalTitle" tabindex="-1">
-        <div class="modal-header">
-          <h2 id="howModalTitle">How OfferCheck Works</h2>
-          <button class="icon-button" id="closeHowModal" type="button" aria-label="Close">×</button>
+    <!-- How OfferCheck Works Modal (Stitch 4-Step Verification Architecture) -->
+    <div class="modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center p-margin-mobile md:p-margin bg-inverse-surface/45 backdrop-blur-sm overflow-y-auto" id="howModalBackdrop">
+      <section class="how-modal relative w-full max-w-4xl bg-surface-container-lowest rounded-xl shadow-xl flex flex-col overflow-hidden my-auto" id="howModal" role="dialog" aria-modal="true" aria-labelledby="howModalTitle" tabindex="-1">
+        <div class="h-1.5 w-full bg-gradient-to-r from-primary via-surface-tint to-tertiary"></div>
+        <div class="px-space-md md:px-space-xl pt-space-lg pb-space-md flex items-start justify-between gap-space-md">
+          <div class="flex items-start gap-space-md">
+            <div class="h-11 w-11 rounded-xl bg-surface-container-low flex items-center justify-center text-primary shrink-0 shadow-sm">
+              <span class="material-symbols-outlined text-[26px]">policy</span>
+            </div>
+            <div>
+              <div class="flex items-center gap-space-sm mb-1 flex-wrap">
+                <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">Verification Architecture</span>
+                <span class="text-outline-variant font-label-sm">•</span>
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-high text-tertiary font-label-sm text-label-sm font-semibold">Zero-Compromise Security</span>
+              </div>
+              <h2 class="font-headline-md text-headline-md text-on-surface font-bold m-0" id="howModalTitle">How OfferCheck Works</h2>
+              <p class="font-body-md text-body-md text-on-surface-variant mt-0.5 m-0">Our four-step verification pipeline powered by live web search intelligence.</p>
+            </div>
+          </div>
+          <button aria-label="Close" class="icon-button h-9 w-9 rounded-lg bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container flex items-center justify-center transition-colors shrink-0" id="closeHowModal" type="button">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
         </div>
-        <ul class="how-works-list">
-          <li>
-            <strong>Add an offer:</strong>
-            <span>Paste an email or WhatsApp message, upload a PDF, screenshot, or .eml, share your screen, or import from Gmail.</span>
-          </li>
-          <li>
-            <strong>Extract &amp; inspect claims:</strong>
-            <span>OfferCheck isolates company, recruiter, domain, stipend, and fee claims. Gmail imports retain original headers for SPF, DKIM, and Reply-To checks.</span>
-          </li>
-          <li>
-            <strong>Cross-check with live You.com search:</strong>
-            <span>Company, domain, and offer claims are checked against live results; citations link only to URLs You.com returned.</span>
-          </li>
-          <li>
-            <strong>Get a clear verdict &amp; action plan:</strong>
-            <span>See HIGH RISK, COULD NOT VERIFY, or NO RED FLAGS FOUND (not a guarantee), plus one-click questions to ask the recruiter.</span>
-          </li>
-        </ul>
+
+        <div class="px-space-md md:px-space-xl pb-space-lg overflow-y-auto max-h-[calc(85vh-140px)]">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md md:gap-space-lg py-space-xs">
+            <!-- Step 01 -->
+            <div class="p-space-lg rounded-xl bg-surface-container-low flex flex-col justify-between shadow-sm">
+              <div>
+                <div class="flex items-center justify-between mb-space-md">
+                  <span class="font-headline-sm text-headline-sm text-primary font-bold">01</span>
+                  <div class="h-9 w-9 rounded-lg bg-surface-container-lowest text-primary flex items-center justify-center shadow-sm">
+                    <span class="material-symbols-outlined text-[22px]">upload_file</span>
+                  </div>
+                </div>
+                <h3 class="font-title text-title text-on-surface mb-2 font-bold">Add an offer</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed m-0">
+                  Paste an email or WhatsApp message, upload a PDF, screenshot, or <code class="font-code-metric text-on-surface bg-surface-container-lowest px-1.5 py-0.5 rounded">.eml</code>, share your screen, or import from Gmail.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-space-md pt-space-sm">
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">mail</span> .EML Files</span>
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">picture_as_pdf</span> PDFs</span>
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">chat</span> Chat logs</span>
+              </div>
+            </div>
+            <!-- Step 02 -->
+            <div class="p-space-lg rounded-xl bg-surface-container-low flex flex-col justify-between shadow-sm">
+              <div>
+                <div class="flex items-center justify-between mb-space-md">
+                  <span class="font-headline-sm text-headline-sm text-primary font-bold">02</span>
+                  <div class="h-9 w-9 rounded-lg bg-surface-container-lowest text-primary flex items-center justify-center shadow-sm">
+                    <span class="material-symbols-outlined text-[22px]">troubleshoot</span>
+                  </div>
+                </div>
+                <h3 class="font-title text-title text-on-surface mb-2 font-bold">Extract &amp; inspect claims</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed m-0">
+                  OfferCheck isolates company, recruiter, domain, stipend, and fee claims. Gmail and <code class="font-code-metric text-on-surface bg-surface-container-lowest px-1.5 py-0.5 rounded">.eml</code> imports retain original headers for <code class="font-code-metric">SPF</code>, <code class="font-code-metric">DKIM</code>, and <code class="font-code-metric">Reply-To</code> checks.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-space-md pt-space-sm">
+                <span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed font-label-sm text-label-sm font-semibold">DKIM &amp; SPF Checks</span>
+                <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest text-on-surface-variant font-label-sm text-label-sm">Upfront Fee Audits</span>
+              </div>
+            </div>
+            <!-- Step 03 -->
+            <div class="p-space-lg rounded-xl bg-surface-container-low flex flex-col justify-between shadow-sm">
+              <div>
+                <div class="flex items-center justify-between mb-space-md">
+                  <span class="font-headline-sm text-headline-sm text-primary font-bold">03</span>
+                  <div class="h-9 w-9 rounded-lg bg-surface-container-lowest text-tertiary flex items-center justify-center shadow-sm">
+                    <span class="material-symbols-outlined text-[22px]">travel_explore</span>
+                  </div>
+                </div>
+                <h3 class="font-title text-title text-on-surface mb-2 font-bold">Cross-check with live You.com search</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed m-0">
+                  Company, domain, fraud notices, and offer claims are checked against live results; citations link only to URLs You.com returned.
+                </p>
+              </div>
+              <div class="mt-space-md pt-space-sm flex items-center gap-2">
+                <div class="h-2 w-2 rounded-full bg-tertiary animate-pulse"></div>
+                <span class="font-label-sm text-label-sm text-tertiary font-semibold">Strict URL citations verified live</span>
+              </div>
+            </div>
+            <!-- Step 04 -->
+            <div class="p-space-lg rounded-xl bg-surface-container-low flex flex-col justify-between shadow-sm">
+              <div>
+                <div class="flex items-center justify-between mb-space-md">
+                  <span class="font-headline-sm text-headline-sm text-primary font-bold">04</span>
+                  <div class="h-9 w-9 rounded-lg bg-surface-container-lowest text-primary flex items-center justify-center shadow-sm">
+                    <span class="material-symbols-outlined text-[22px]">assignment_turned_in</span>
+                  </div>
+                </div>
+                <h3 class="font-title text-title text-on-surface mb-2 font-bold">Get a clear verdict &amp; action plan</h3>
+                <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed m-0">
+                  See HIGH RISK, UNVERIFIED, or EVIDENCE FOUND (not a guarantee), plus one-click questions to ask the recruiter.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 mt-space-md pt-space-sm">
+                <span class="px-2.5 py-1 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-rose-200 font-label-sm text-label-sm font-bold">HIGH RISK</span>
+                <span class="px-2.5 py-1 rounded-full bg-[#FFFBEB] text-[#B45309] border border-amber-200 font-label-sm text-label-sm font-bold">UNVERIFIED</span>
+                <span class="px-2.5 py-1 rounded-full bg-[#ECFDF5] text-[#047857] border border-emerald-200 font-label-sm text-label-sm font-bold">EVIDENCE FOUND</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-space-md p-space-md rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
+            <div class="flex items-center gap-space-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]">shield</span>
+              <span class="font-body-sm text-body-sm text-on-surface font-medium">Privacy Guaranteed: Offer text and uploaded files are deleted after processing.</span>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
 
-    <div class="modal-backdrop hidden" id="modalBackdrop">
-      <section class="upload-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-        <div class="modal-header">
-          <h2 id="modalTitle">Add your offer</h2>
-          <button class="icon-button" id="closeModal" aria-label="Close">×</button>
+    <!-- Add Offer Modal (Upload & Gmail Import) -->
+    <div class="modal-backdrop hidden fixed inset-0 z-50 flex items-center justify-center px-4 sm:px-6 py-6 overflow-y-auto bg-inverse-surface/40 backdrop-blur-sm" id="modalBackdrop">
+      <section class="upload-modal w-full max-w-2xl bg-surface-container-lowest rounded-xl shadow-xl overflow-hidden flex flex-col my-auto relative" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="h-1.5 w-full bg-gradient-to-r from-primary via-primary-container to-tertiary"></div>
+        <div class="px-6 pt-5 pb-4 flex items-center justify-between bg-surface-container-lowest">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+              <span class="material-symbols-outlined text-[24px]">verified_user</span>
+            </div>
+            <div>
+              <h2 class="font-headline-sm text-headline-sm text-on-surface font-bold m-0" id="modalTitle">Add your offer</h2>
+              <p class="font-body-sm text-body-sm text-on-surface-variant m-0">Upload a file or import an email for instant fraud &amp; domain audit</p>
+            </div>
+          </div>
+          <button class="icon-button w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors" id="closeModal" type="button" aria-label="Close">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
         </div>
-        <div class="tabs">
-          <button class="tab active" data-tab="upload">Upload</button>
-          <button class="tab" data-tab="gmail">Gmail</button>
-        </div>
-        <div id="uploadTab">
-          <div class="drop-zone" id="dropZone">
-            <strong>Drop a screenshot, PDF or .eml file here</strong>
-            <span>or paste with Ctrl+V</span>
-            <small>Images, PDF, .eml. Max 10 MB. We delete files after checking.</small>
-            <input type="file" id="fileInput" accept="image/*,.pdf,.eml" hidden>
+
+        <div class="px-6 pb-2">
+          <div class="tabs p-1 rounded-lg bg-surface-container-low flex gap-1">
+            <button class="tab active flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg font-label-md text-label-md transition-all" data-tab="upload" type="button">
+              <span class="material-symbols-outlined text-[18px]">upload_file</span>
+              <span>Upload</span>
+            </button>
+            <button class="tab flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg font-label-md text-label-md transition-all" data-tab="gmail" type="button">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 4H4C2.9 4 2.01 4.9 2.01 6L2 18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6C22 4.9 21.1 4 20 4ZM20 8L12 13L4 8V6L12 11L20 6V8Z" fill="#EA4335"/>
+              </svg>
+              <span>Gmail</span>
+            </button>
           </div>
         </div>
-        <div id="gmailTab" class="hidden">
-          <p class="gmail-status" id="gmailStatus" role="status" aria-live="polite">Checking Gmail connection...</p>
-          <div class="gmail-controls">
-            <button class="primary-button" id="gmailConnectAction" type="button">Connect Gmail</button>
-            <button class="secondary-button hidden" id="gmailRefreshAction" type="button">Refresh emails</button>
-            <button class="secondary-button hidden" id="gmailDisconnectAction" type="button">Disconnect</button>
+
+        <div class="px-6 py-4 flex flex-col gap-4 overflow-y-auto max-h-[75vh]">
+          <div id="uploadTab">
+            <div class="drop-zone rounded-xl bg-surface-container-low p-6 flex flex-col items-center justify-center text-center gap-3 cursor-pointer hover:bg-surface-container transition-all border border-dashed border-outline-variant" id="dropZone">
+              <div class="w-14 h-14 rounded-full bg-surface-container-lowest flex items-center justify-center text-primary shadow-sm">
+                <span class="material-symbols-outlined text-[32px]">cloud_upload</span>
+              </div>
+              <strong class="font-headline-sm text-headline-sm text-on-surface">Drop a screenshot, PDF or .eml file here</strong>
+              <span class="font-body-sm text-body-sm text-on-surface-variant">or paste with Ctrl+V</span>
+              <small class="font-label-sm text-label-sm text-outline">Images, PDF, .eml. Max 10 MB. We delete files after checking.</small>
+              <input type="file" id="fileInput" accept="image/*,.pdf,.eml" hidden>
+            </div>
           </div>
-          <div class="email-list" id="gmailMessageList"></div>
-          <p class="card-note">Read-only access. Choose an email to copy it into the offer box; nothing is analyzed until you click “Check this offer”.</p>
+
+          <div id="gmailTab" class="hidden flex flex-col gap-4">
+            <div class="rounded-xl bg-surface-container p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary shadow-sm shrink-0">
+                  <span class="material-symbols-outlined text-[24px]">shield</span>
+                </div>
+                <div>
+                  <h3 class="font-title text-title text-on-surface font-bold m-0">Connect your account</h3>
+                  <p class="gmail-status font-body-sm text-body-sm text-on-surface-variant m-0" id="gmailStatus" role="status" aria-live="polite">Checking Gmail connection...</p>
+                </div>
+              </div>
+              <div class="gmail-controls flex flex-wrap gap-2">
+                <button class="primary-button px-4 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md hover:bg-primary transition-all shadow-sm" id="gmailConnectAction" type="button">Connect Gmail</button>
+                <button class="secondary-button hidden px-3.5 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-sm" id="gmailRefreshAction" type="button">Refresh emails</button>
+                <button class="secondary-button hidden px-3.5 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md shadow-sm" id="gmailDisconnectAction" type="button">Disconnect</button>
+              </div>
+            </div>
+            <div class="email-list flex flex-col gap-2 max-h-[45vh] overflow-y-auto" id="gmailMessageList"></div>
+            <div class="rounded-xl bg-surface-container-low p-3.5 flex items-start gap-2.5">
+              <span class="material-symbols-outlined text-primary text-[18px] shrink-0 mt-0.5">lock</span>
+              <p class="card-note font-body-sm text-body-sm text-on-surface-variant m-0">Read-only access. Choose an email to copy it into the offer box; nothing is analyzed until you click “Check offer”.</p>
+            </div>
+          </div>
         </div>
       </section>
     </div>
+
+    <footer class="w-full bg-surface-container-lowest border-t border-outline-variant/30 py-space-lg">
+      <div class="max-w-7xl mx-auto px-margin-mobile sm:px-margin flex flex-col sm:flex-row items-center justify-between gap-space-sm font-body-sm text-body-sm text-on-surface-variant">
+        <div class="flex items-center gap-space-sm">
+          <span class="font-label-sm text-label-sm font-bold text-on-surface">OfferCheck Verification Engine</span>
+          <span>•</span>
+          <span>Live You.com citations &amp; deterministic risk rules</span>
+        </div>
+        <span class="text-outline text-label-sm font-label-sm">We never say safe. We only say what we could confirm.</span>
+      </div>
+    </footer>
 
     <script src="app.js"></script>
   </body>
