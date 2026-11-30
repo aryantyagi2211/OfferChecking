@@ -89,6 +89,7 @@ async def check_profile_and_report_api():
                 assert saved_response.json()["storage_mode"] == "local_json"
                 listed = await client.get("/api/reports")
                 assert listed.json()["reports"][0]["id"] == report_id
+                assert listed.json()["reports"][0]["report"] == full_report
                 details = await client.get(f"/api/reports/{report_id}")
                 assert details.json()["report"] == full_report
 
@@ -97,6 +98,8 @@ async def check_profile_and_report_api():
                     json={"saved": True},
                 )
                 assert toggled.status_code == 200 and toggled.json()["saved"] is True
+                saved_detail = (await client.get(f"/api/reports/{report_id}")).json()
+                assert saved_detail["saved_at"]
                 saved_list = await client.get("/api/reports?saved_only=true")
                 assert [item["id"] for item in saved_list.json()["reports"]] == [report_id]
 
@@ -117,6 +120,111 @@ async def check_profile_and_report_api():
                 deleted = await client.delete(f"/api/reports/{report_id}")
                 assert deleted.status_code == 404
                 assert (await client.get(f"/api/reports/{report_id}")).status_code == 404
+
+
+async def check_account_scoped_remote_sync():
+    remote_data = {}
+
+    def authenticated_user(request):
+        user_id = request.cookies.get("test_google_user")
+        return {"id": user_id, "email": f"{user_id}@example.com"} if user_id else None
+
+    def get_profile(user_id):
+        return remote_data.get(user_id, {}).get("profile")
+
+    def put_profile(user_id, profile):
+        remote_data.setdefault(user_id, {"profile": None, "reports": {}})["profile"] = profile
+
+    def list_reports(user_id, saved_only=False):
+        reports = list(remote_data.get(user_id, {}).get("reports", {}).values())
+        return [item for item in reports if not saved_only or item["saved"]]
+
+    def put_report(user_id, report_id, report, saved=False, created_at=None):
+        user = remote_data.setdefault(user_id, {"profile": None, "reports": {}})
+        record = {
+            "id": report_id,
+            "report": report,
+            "saved": saved,
+            "created_at": created_at or "2026-11-30T00:00:00+00:00",
+            "saved_at": "2026-11-30T00:00:00+00:00" if saved else None,
+        }
+        user["reports"][report_id] = record
+        return record
+
+    def get_report(user_id, report_id):
+        return remote_data.get(user_id, {}).get("reports", {}).get(report_id)
+
+    def set_report_saved(user_id, report_id, saved):
+        record = get_report(user_id, report_id)
+        if record:
+            record["saved"] = saved
+            record["saved_at"] = "2026-11-30T00:00:00+00:00" if saved else None
+        return record
+
+    transport = httpx.ASGITransport(app=app_module.app)
+    test_config = {
+        "SESSION_SECRET": "remote-storage-test-secret",
+        "SUPABASE_DB_URL": "postgresql://test-connection",
+        "DATABASE_URL": "",
+        "UPSTASH_REDIS_REST_URL": "",
+        "UPSTASH_REDIS_REST_TOKEN": "",
+        "VERCEL": "1",
+    }
+    with (
+        patch.dict(os.environ, test_config),
+        patch.object(app_module, "authenticated_user_from_request", authenticated_user),
+        patch.object(app_module.user_storage, "has_remote_storage", lambda: True),
+        patch.object(app_module.user_storage, "storage_mode", lambda: "postgres"),
+        patch.object(app_module.user_storage, "get_profile", get_profile),
+        patch.object(app_module.user_storage, "put_profile", put_profile),
+        patch.object(app_module.user_storage, "list_reports", list_reports),
+        patch.object(app_module.user_storage, "put_report", put_report),
+        patch.object(app_module.user_storage, "get_report", get_report),
+        patch.object(app_module.user_storage, "set_report_saved", set_report_saved),
+    ):
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as first_browser, httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as second_browser, httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as another_user:
+            first_browser.cookies.set("test_google_user", "google-sub-1")
+            second_browser.cookies.set("test_google_user", "google-sub-1")
+            another_user.cookies.set("test_google_user", "google-sub-2")
+
+            await first_browser.put(
+                "/api/profile",
+                json={"name": "Aryan", "target_roles": ["Analyst"]},
+            )
+            full_report = {
+                "headline": "Analyst offer",
+                "sources": [{"id": "e1", "url": "https://example.com"}],
+                "email_metadata": {"from": "jobs@example.com"},
+            }
+            await first_browser.put(
+                "/api/reports/report-remote",
+                json={"report": full_report},
+            )
+            saved = await first_browser.post(
+                "/api/reports/report-remote/save",
+                json={"saved": True},
+            )
+            assert saved.status_code == 200 and saved.json()["stored"] is True
+
+            synced_profile = (await second_browser.get("/api/profile")).json()
+            synced_reports = (await second_browser.get("/api/reports")).json()
+            assert synced_profile["profile"]["name"] == "Aryan"
+            assert synced_reports["reports"][0]["report"] == full_report
+            assert synced_reports["reports"][0]["saved"] is True
+
+            isolated_profile = (await another_user.get("/api/profile")).json()
+            isolated_reports = (await another_user.get("/api/reports")).json()
+            assert isolated_profile["profile"]["name"] == ""
+            assert isolated_reports["reports"] == []
 
 
 async def check_analysis_includes_relevance():
@@ -184,5 +292,6 @@ async def check_analysis_includes_relevance():
 if __name__ == "__main__":
     check_profile_relevance()
     asyncio.run(check_profile_and_report_api())
+    asyncio.run(check_account_scoped_remote_sync())
     asyncio.run(check_analysis_includes_relevance())
     print("profile_reports: scoring, profile persistence, report history, saving, and deletion passed")

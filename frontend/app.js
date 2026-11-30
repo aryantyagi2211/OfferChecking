@@ -778,21 +778,28 @@ async function saveProfile() {
 async function loadReportLists(savedOnly = false) {
   const container = document.getElementById(savedOnly ? "savedList" : "historyList");
   container.replaceChildren();
-  let remoteRecords = [];
+  let remoteRecords = null;
+  let remoteIsAuthoritative = false;
   try {
-    const response = await fetch(`/api/reports${savedOnly ? "?saved_only=true" : ""}`);
+    const response = await fetch("/api/reports");
     if (!response.ok) throw new Error(`Report history returned HTTP ${response.status}`);
     const data = await response.json();
     remoteRecords = Array.isArray(data.reports) ? data.reports : [];
+    remoteIsAuthoritative = data.stored === true;
+    if (remoteIsAuthoritative) writeLocalReports(remoteRecords);
   } catch (error) {
     console.warn("Could not load reports from server storage.", error);
   }
   const localRecords = readLocalReports();
-  const records = new Map(remoteRecords.map(item => [item.id, item]));
-  for (const record of localRecords) {
-    if (!savedOnly || record.saved) records.set(record.id, record);
+  const records = remoteIsAuthoritative
+    ? new Map(remoteRecords.map(item => [item.id, item]))
+    : new Map((remoteRecords || []).map(item => [item.id, item]));
+  if (!remoteIsAuthoritative) {
+    for (const record of localRecords) records.set(record.id, record);
   }
-  const sorted = [...records.values()].sort((a, b) =>
+  const sorted = [...records.values()]
+    .filter(record => !savedOnly || record.saved)
+    .sort((a, b) =>
     String(b.created_at || "").localeCompare(String(a.created_at || ""))
   );
   if (!sorted.length) {
@@ -1130,6 +1137,7 @@ document.querySelectorAll(".google-prompt-button").forEach(button => {
 async function initializeWorkspace() {
   await refreshAuthState();
   await loadProfile();
+  await loadReportLists(false);
 }
 initializeWorkspace();
 

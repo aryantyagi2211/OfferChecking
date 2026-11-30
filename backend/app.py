@@ -203,18 +203,7 @@ def list_saved_reports(request: Request, saved_only: bool = False):
         raise _storage_error(error) from error
     return {
         "reports": [
-            {
-                "id": record["id"],
-                "saved": record["saved"],
-                "created_at": record["created_at"],
-                "report": {
-                    "headline": record["report"].get("headline", ""),
-                    "summary": record["report"].get("summary", ""),
-                    "verdict_level": record["report"].get("verdict_level", "UNVERIFIED"),
-                    "relevance_score": record["report"].get("relevance_score"),
-                    "company": record["report"].get("company", ""),
-                },
-            }
+            record
             for record in records
         ],
         "stored": _remote_storage_enabled(),

@@ -16,6 +16,15 @@ from report import validate_output
 from rule_engine import build_findings
 
 
+for storage_variable in (
+    "DATABASE_URL",
+    "SUPABASE_DB_URL",
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
+):
+    os.environ.pop(storage_variable, None)
+
+
 fixtures = json.loads((Path(__file__).parent / "fixtures.json").read_text(encoding="utf-8"))
 evidence = [
     Evidence(

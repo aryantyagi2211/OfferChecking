@@ -16,6 +16,15 @@ import gmail_oauth
 from models import ExtractedOffer
 
 
+for storage_variable in (
+    "DATABASE_URL",
+    "SUPABASE_DB_URL",
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
+):
+    os.environ.pop(storage_variable, None)
+
+
 def check_session_secret_setup():
     with tempfile.TemporaryDirectory() as directory:
         env_file = Path(directory) / ".env"

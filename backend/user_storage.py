@@ -127,9 +127,13 @@ def _postgres_connect():
                     payload JSONB NOT NULL,
                     saved BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at TIMESTAMPTZ NOT NULL,
+                    saved_at TIMESTAMPTZ,
                     PRIMARY KEY (user_id, report_id)
                 )
                 """
+            )
+            cursor.execute(
+                "ALTER TABLE offercheck_reports ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ"
             )
         connection.commit()
         return connection
@@ -149,6 +153,8 @@ def _postgres_session():
             yield connection
     except psycopg.Error as error:
         raise RuntimeError("Postgres profile/report storage returned an error.") from error
+    finally:
+        connection.close()
 
 
 def _local_data_path(user_id: str) -> Path | None:
@@ -300,6 +306,8 @@ def put_report(
         "saved": saved or bool(previous and previous.get("saved")),
         "created_at": created_at or (previous or {}).get("created_at")
         or datetime.now(timezone.utc).isoformat(),
+        "saved_at": (previous or {}).get("saved_at")
+        or (datetime.now(timezone.utc).isoformat() if saved else None),
     }
     if _redis_config():
         _redis_command("SET", _report_key(user_id, report_id), json.dumps(record, ensure_ascii=False))
@@ -310,12 +318,22 @@ def put_report(
         with _postgres_session() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                INSERT INTO offercheck_reports (user_id, report_id, payload, saved, created_at)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO offercheck_reports
+                    (user_id, report_id, payload, saved, created_at, saved_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (user_id, report_id) DO UPDATE
-                SET payload = EXCLUDED.payload, saved = offercheck_reports.saved OR EXCLUDED.saved
+                SET payload = EXCLUDED.payload,
+                    saved = offercheck_reports.saved OR EXCLUDED.saved,
+                    saved_at = COALESCE(offercheck_reports.saved_at, EXCLUDED.saved_at)
                 """,
-                (user_id, report_id, Jsonb(record), record["saved"], record["created_at"]),
+                (
+                    user_id,
+                    report_id,
+                    Jsonb(record),
+                    record["saved"],
+                    record["created_at"],
+                    record["saved_at"],
+                ),
             )
     else:
         data = _read_local(user_id)
@@ -329,6 +347,9 @@ def set_report_saved(user_id: str, report_id: str, saved: bool) -> dict[str, Any
     if record is None:
         return None
     record["saved"] = saved
+    record["saved_at"] = (
+        datetime.now(timezone.utc).isoformat() if saved else None
+    )
     if _redis_config():
         _redis_command("SET", _report_key(user_id, report_id), json.dumps(record, ensure_ascii=False))
     elif _postgres_url():
@@ -336,8 +357,12 @@ def set_report_saved(user_id: str, report_id: str, saved: bool) -> dict[str, Any
 
         with _postgres_session() as connection, connection.cursor() as cursor:
             cursor.execute(
-                "UPDATE offercheck_reports SET payload = %s, saved = %s WHERE user_id = %s AND report_id = %s",
-                (Jsonb(record), saved, user_id, report_id),
+                """
+                UPDATE offercheck_reports
+                SET payload = %s, saved = %s, saved_at = %s
+                WHERE user_id = %s AND report_id = %s
+                """,
+                (Jsonb(record), saved, record["saved_at"], user_id, report_id),
             )
     else:
         data = _read_local(user_id)
