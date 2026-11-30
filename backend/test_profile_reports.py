@@ -16,6 +16,29 @@ def check_profile_relevance():
     assert empty["relevance_score"] is None
     assert empty["relevance_verdict"] == "PROFILE_NOT_SET"
 
+    background_only = {
+        "headline": "Backend developer",
+        "bio": "I build Python APIs and data tools.",
+        "education": [{"degree": "Computer Science", "field": "Software Engineering"}],
+        "experience": [{"title": "Backend developer", "description": "Built Python APIs"}],
+        "projects": [{"name": "Offer parser", "description": "NLP and Python"}],
+    }
+    relevant_background = score_relevance(
+        background_only,
+        None,
+        "Backend developer opening using Python APIs and NLP.",
+    )
+    unrelated_background = score_relevance(
+        background_only,
+        None,
+        "Sales consultant role focused on customer outreach.",
+    )
+    assert relevant_background["relevance_score"] > unrelated_background["relevance_score"]
+    assert relevant_background["profile_context_match"] > 0
+    assert "overlaps with your profile background" in relevant_background["relevance_summary"]
+    assert "background details" in unrelated_background["relevance_summary"]
+    assert unrelated_background["profile_context_match"] == 0
+
     profile = {
         "target_roles": ["Data Analyst", "Product Analyst"],
         "key_skills": ["Python", "SQL", "Tableau"],
@@ -61,6 +84,30 @@ async def check_profile_and_report_api():
                         "preferred_locations": ["Bengaluru"],
                         "work_mode": "Remote",
                         "notes": "Looking for internships",
+                        "bio": "Aspiring analyst with Python experience.",
+                        "education": [
+                            {
+                                "degree": "BSc",
+                                "institution": "Example University",
+                                "field": "Computer Science",
+                                "graduation_year": "2027",
+                            }
+                        ],
+                        "experience": [
+                            {
+                                "title": "Data Intern",
+                                "company": "Example Co",
+                                "duration": "3 months",
+                                "description": "Built SQL dashboards",
+                            }
+                        ],
+                        "projects": [
+                            {
+                                "name": "OfferCheck",
+                                "description": "Built an offer analysis tool",
+                                "url": "https://example.com/project",
+                            }
+                        ],
                     },
                 )
                 assert profile_response.status_code == 200
@@ -69,7 +116,11 @@ async def check_profile_and_report_api():
                     "Data Analyst",
                     "Product Analyst",
                 ]
-                assert (await client.get("/api/profile")).json()["profile"]["name"] == "Aryan"
+                saved_profile = (await client.get("/api/profile")).json()["profile"]
+                assert saved_profile["name"] == "Aryan"
+                assert saved_profile["education"][0]["field"] == "Computer Science"
+                assert saved_profile["experience"][0]["title"] == "Data Intern"
+                assert saved_profile["projects"][0]["name"] == "OfferCheck"
 
                 full_report = {
                     "headline": "Data analyst internship",

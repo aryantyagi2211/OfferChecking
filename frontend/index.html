@@ -569,7 +569,7 @@
                 <span class="font-label-sm text-label-sm uppercase tracking-wider font-bold">PERSONALIZE YOUR CHECKS</span>
               </div>
               <h1 class="font-headline-lg text-headline-lg text-on-surface">Your profile</h1>
-              <p class="font-body-lg text-body-lg text-on-surface-variant">Set target roles and skills to see how closely each offer matches.</p>
+              <p class="font-body-lg text-body-lg text-on-surface-variant">Add your background and preferences to see how closely each offer matches.</p>
             </div>
             <div class="flex items-center gap-space-sm bg-surface-container-low px-4 py-2 rounded-xl shadow-sm">
               <div class="relative flex h-2.5 w-2.5">
@@ -604,90 +604,163 @@
             </div>
           </div>
 
-          <!-- 2-Column Grid: Form Card (8 cols) + Vigilance Sidecar (4 cols) -->
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-            <div class="lg:col-span-8 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 flex flex-col">
-              <div class="p-space-lg bg-surface-container-low/50 rounded-t-xl flex items-center justify-between border-b border-outline-variant/20">
-                <div class="flex items-center gap-space-sm">
-                  <span class="material-symbols-outlined text-primary text-[20px]">badge</span>
-                  <span class="font-headline-sm text-headline-sm text-on-surface font-bold">Target Candidate Profile</span>
+          <div class="profile-layout">
+            <aside class="profile-identity-card" id="profileIdentityCard">
+              <div class="profile-card-heading">
+                <div>
+                  <span class="eyebrow">YOUR PROFILE</span>
+                  <h2>Personal details</h2>
                 </div>
-                <span class="font-label-sm text-label-sm text-on-surface-variant">Used across OfferCheck detectors</span>
+                <button class="profile-edit-button" type="button" data-profile-edit="identity" aria-label="Edit personal details" title="Edit personal details">
+                  <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+                </button>
               </div>
-              <div class="p-space-lg flex flex-col gap-space-lg">
-                <div class="profile-fields grid grid-cols-1 md:grid-cols-2 gap-space-lg">
-                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                    <span>Name</span>
-                    <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileName" maxlength="100" autocomplete="name" placeholder="Your name">
-                  </label>
-                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                    <span>Headline</span>
-                    <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student">
-                  </label>
-                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                    <span>Target roles</span>
-                    <textarea class="w-full p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileRoles" rows="4" placeholder="One role per line&#10;Data analyst&#10;Product analyst"></textarea>
-                  </label>
-                  <div class="flex flex-col gap-space-md">
-                    <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                      <span>Key skills</span>
-                      <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileSkills" placeholder="Python, SQL, analytics">
-                    </label>
-                    <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                      <span>Preferred locations</span>
-                      <input class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileLocations" placeholder="Bengaluru, Remote">
-                    </label>
+              <div class="profile-avatar" id="profileAvatar" aria-label="Profile photo or initials"></div>
+              <div class="profile-display" id="profileIdentityDisplay">
+                <div class="profile-display-field">
+                  <span>Name</span>
+                  <strong id="profileDisplayName"></strong>
+                </div>
+                <div class="profile-display-field">
+                  <span>Headline</span>
+                  <strong id="profileDisplayHeadline"></strong>
+                </div>
+                <div class="profile-display-field">
+                  <span>Bio</span>
+                  <p id="profileDisplayBio"></p>
+                </div>
+              </div>
+              <div class="profile-editor hidden" id="profileIdentityEditor">
+                <label class="profile-field">
+                  <span>Name</span>
+                  <input class="profile-control" id="profileName" maxlength="100" autocomplete="name" placeholder="Your name">
+                </label>
+                <label class="profile-field">
+                  <span>Headline</span>
+                  <input class="profile-control" id="profileHeadline" maxlength="180" placeholder="e.g. Final-year CS student">
+                </label>
+                <label class="profile-field">
+                  <span>Bio</span>
+                  <textarea class="profile-control" id="profileBio" rows="5" maxlength="2000" placeholder="A short introduction about you and what you want to do"></textarea>
+                </label>
+                <div class="profile-editor-actions">
+                  <button class="secondary-button" type="button" data-profile-cancel="identity">Cancel</button>
+                  <button class="primary-button" type="button" id="saveProfileIdentityButton">Save changes</button>
+                </div>
+              </div>
+              <p class="workspace-status text-tertiary font-body-sm text-body-sm m-0" id="profileIdentityStatus" role="status" aria-live="polite"></p>
+            </aside>
+
+            <div class="profile-details-card" id="profileDetailsCard">
+              <div class="profile-card-heading">
+                <div>
+                  <span class="eyebrow">YOUR BACKGROUND</span>
+                  <h2>Profile details</h2>
+                </div>
+                <button class="profile-edit-button" type="button" data-profile-edit="details" aria-label="Edit profile details" title="Edit profile details">
+                  <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+                </button>
+              </div>
+
+              <div class="profile-display" id="profileDetailsDisplay">
+                <section class="profile-display-section">
+                  <h3>Target roles</h3>
+                  <div class="profile-display-tags" id="profileDisplayRoles"></div>
+                </section>
+                <section class="profile-display-section">
+                  <h3>Skills</h3>
+                  <div class="profile-display-tags" id="profileDisplaySkills"></div>
+                </section>
+                <div class="profile-display-preferences">
+                  <div class="profile-display-field">
+                    <span>Preferred locations</span>
+                    <strong id="profileDisplayLocations"></strong>
                   </div>
-                  <label class="flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                    <span>Preferred work mode</span>
-                    <select class="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileWorkMode">
+                  <div class="profile-display-field">
+                    <span>Work mode</span>
+                    <strong id="profileDisplayWorkMode"></strong>
+                  </div>
+                </div>
+                <section class="profile-display-section">
+                  <h3>Education</h3>
+                  <div class="profile-display-records" id="profileDisplayEducation"></div>
+                </section>
+                <section class="profile-display-section">
+                  <h3>Experience</h3>
+                  <div class="profile-display-records" id="profileDisplayExperience"></div>
+                </section>
+                <section class="profile-display-section">
+                  <h3>Projects</h3>
+                  <div class="profile-display-records" id="profileDisplayProjects"></div>
+                </section>
+              </div>
+
+              <div class="profile-editor hidden" id="profileDetailsEditor">
+                <section class="profile-section">
+                  <h3>Target roles</h3>
+                  <span class="tag-input" data-tag-input="roles">
+                    <span class="tag-list" id="profileRolesTags"></span>
+                    <input class="tag-entry" id="profileRolesInput" type="text" autocomplete="off" placeholder="Type a role and press Enter">
+                  </span>
+                </section>
+
+                <section class="profile-section">
+                  <h3>Skills</h3>
+                  <span class="tag-input" data-tag-input="skills">
+                    <span class="tag-list" id="profileSkillsTags"></span>
+                    <input class="tag-entry" id="profileSkillsInput" type="text" autocomplete="off" placeholder="Type a skill and press Enter">
+                  </span>
+                </section>
+
+                <div class="profile-preferences">
+                  <label class="profile-field">
+                    <span>Preferred locations</span>
+                    <input class="profile-control" id="profileLocations" placeholder="Bengaluru, Remote">
+                  </label>
+                  <label class="profile-field">
+                    <span>Work mode</span>
+                    <select class="profile-control" id="profileWorkMode">
                       <option value="">No preference</option>
                       <option value="Remote">Remote</option>
                       <option value="Hybrid">Hybrid</option>
                       <option value="On-site">On-site</option>
                     </select>
                   </label>
-                  <label class="profile-wide md:col-span-2 flex flex-col gap-1.5 font-label-md text-label-md text-on-surface font-semibold">
-                    <span>Notes</span>
-                    <textarea class="w-full p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/60 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/25" id="profileNotes" rows="3" maxlength="2000" placeholder="Optional context about the roles you want"></textarea>
-                  </label>
                 </div>
-                <div class="profile-footer pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-md border-t border-outline-variant/20">
-                  <p class="card-note font-body-sm text-body-sm text-on-surface-variant m-0">Profile and reports stay in this browser unless you configure shared database storage. Avoid shared devices.</p>
-                  <button class="primary-button w-auto inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md font-bold hover:bg-primary transition-all shadow-sm whitespace-nowrap" id="saveProfileButton" type="button">
-                    <span class="material-symbols-outlined text-[18px]">save</span>
-                    <span>Save profile</span>
-                  </button>
-                </div>
-                <p class="workspace-status text-tertiary font-body-sm text-body-sm m-0" id="profileStatus" role="status" aria-live="polite"></p>
-              </div>
-            </div>
 
-            <!-- Right Column Sidecar: Vigilance Safeguards -->
-            <div class="lg:col-span-4 flex flex-col gap-space-lg">
-              <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 flex flex-col gap-space-sm">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-[20px]">policy</span>
-                  <span class="font-title text-title text-on-surface font-bold">Vigilance Safeguards</span>
-                </div>
-                <p class="font-body-sm text-body-sm text-on-surface-variant">
-                  Your candidate details are never broadcast to recruiters or shared with job boards. Data is used exclusively to compute offer-to-profile relevance.
-                </p>
-                <div class="flex flex-col gap-2 pt-2">
-                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
-                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
-                    <span>Deterministic relevance matching</span>
+                <section class="profile-section">
+                  <div class="profile-repeater-heading">
+                    <h3>Education</h3>
+                    <button class="profile-add-button" type="button" data-add-profile-entry="education">+ Add education</button>
                   </div>
-                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
-                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
-                    <span>Supports multi-role targeting</span>
+                  <div class="profile-entry-list" id="profileEducationEntries"></div>
+                </section>
+
+                <section class="profile-section">
+                  <div class="profile-repeater-heading">
+                    <h3>Experience</h3>
+                    <button class="profile-add-button" type="button" data-add-profile-entry="experience">+ Add experience</button>
                   </div>
-                  <div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface">
-                    <span class="material-symbols-outlined text-tertiary text-[18px]">check_circle</span>
-                    <span>Account-scoped when signed in</span>
+                  <div class="profile-entry-list" id="profileExperienceEntries"></div>
+                </section>
+
+                <section class="profile-section">
+                  <div class="profile-repeater-heading">
+                    <h3>Projects</h3>
+                    <button class="profile-add-button" type="button" data-add-profile-entry="projects">+ Add project</button>
+                  </div>
+                  <div class="profile-entry-list" id="profileProjectEntries"></div>
+                </section>
+
+                <div class="profile-editor-actions">
+                  <p class="card-note">Your profile is used for offer-to-profile relevance matching.</p>
+                  <div>
+                    <button class="secondary-button" type="button" data-profile-cancel="details">Cancel</button>
+                    <button class="primary-button" type="button" id="saveProfileDetailsButton">Save changes</button>
                   </div>
                 </div>
               </div>
+              <p class="workspace-status text-tertiary font-body-sm text-body-sm m-0" id="profileDetailsStatus" role="status" aria-live="polite"></p>
             </div>
           </div>
         </div>

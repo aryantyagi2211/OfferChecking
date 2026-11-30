@@ -32,6 +32,51 @@ let googleLoginConfigured = false;
 let authReturnMessage = "";
 const PROFILE_STORAGE_KEY = "offercheck-profile-v1";
 const REPORTS_STORAGE_KEY = "offercheck-reports-v1";
+const PROFILE_ENTRY_CONFIG = {
+  education: {
+    containerId: "profileEducationEntries",
+    fields: [
+      { key: "degree", label: "Degree / course", maxLength: 120, placeholder: "e.g. BSc Computer Science" },
+      { key: "institution", label: "Institution", maxLength: 160, placeholder: "College or university" },
+      { key: "field", label: "Field of study", maxLength: 120, placeholder: "e.g. Software Engineering" },
+      { key: "graduation_year", label: "Graduation year", maxLength: 20, placeholder: "e.g. 2027" }
+    ]
+  },
+  experience: {
+    containerId: "profileExperienceEntries",
+    fields: [
+      { key: "title", label: "Role", maxLength: 120, placeholder: "e.g. Data Analyst Intern" },
+      { key: "company", label: "Company", maxLength: 160, placeholder: "Company name" },
+      { key: "duration", label: "Duration", maxLength: 80, placeholder: "e.g. Jun-Aug 2025" },
+      { key: "description", label: "What you did", maxLength: 1000, multiline: true, placeholder: "A few relevant responsibilities or outcomes" }
+    ]
+  },
+  projects: {
+    containerId: "profileProjectEntries",
+    fields: [
+      { key: "name", label: "Project name", maxLength: 120, placeholder: "Project title" },
+      { key: "description", label: "What you built", maxLength: 1000, multiline: true, placeholder: "A short project description" },
+      { key: "url", label: "Project link", maxLength: 500, placeholder: "https://..." }
+    ]
+  }
+};
+const PROFILE_SECTION_CONFIG = {
+  identity: {
+    displayId: "profileIdentityDisplay",
+    editorId: "profileIdentityEditor",
+    cardId: "profileIdentityCard",
+    statusId: "profileIdentityStatus",
+    saveButtonId: "saveProfileIdentityButton"
+  },
+  details: {
+    displayId: "profileDetailsDisplay",
+    editorId: "profileDetailsEditor",
+    cardId: "profileDetailsCard",
+    statusId: "profileDetailsStatus",
+    saveButtonId: "saveProfileDetailsButton"
+  }
+};
+let profileSaving = false;
 
 const gmailErrorMessages = {
   not_configured: "Gmail isn't configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your local .env.",
@@ -265,6 +310,9 @@ function renderRelevance(report) {
     ...(report.matched_roles || []),
     ...(report.skill_matches || []).map(skill => `Skill: ${skill}`)
   ];
+  const contextOverlap = Number.isInteger(report.profile_context_match)
+    ? `<div class="profile-context-match">Background overlap <strong>${report.profile_context_match}%</strong></div>`
+    : "";
   card.innerHTML = `
     <div class="relevance-heading">
       <div><span class="eyebrow">PROFILE FIT</span><h2>Relevance score</h2></div>
@@ -272,6 +320,7 @@ function renderRelevance(report) {
     </div>
     <span class="relevance-verdict">${escapeHtml(verdict)}</span>
     <p>${escapeHtml(report.relevance_summary || "Set up your profile to assess this offer.")}</p>
+    ${contextOverlap}
     ${matches.length ? `<div class="match-chips">${matches.map(item => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}
     ${(report.gaps_or_flags || []).length
       ? `<details class="relevance-gaps"><summary>Gaps and flags (${report.gaps_or_flags.length})</summary><ul>${report.gaps_or_flags.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>`
@@ -706,13 +755,319 @@ function parseLocalProfile() {
 
 function fillProfileForm(profile) {
   const value = profile || {};
+  fillIdentityEditor(value);
+  fillDetailsEditor(value);
+  renderProfileAvatar();
+  renderProfileDisplay(value);
+  setProfileEditMode("identity", false);
+  setProfileEditMode("details", false);
+  document.getElementById("profileIdentityStatus").textContent = "";
+  document.getElementById("profileDetailsStatus").textContent = "";
+}
+
+function fillIdentityEditor(profile) {
+  const value = profile || {};
   document.getElementById("profileName").value = value.name || "";
   document.getElementById("profileHeadline").value = value.headline || "";
-  document.getElementById("profileRoles").value = (value.target_roles || []).join("\n");
-  document.getElementById("profileSkills").value = (value.key_skills || []).join(", ");
-  document.getElementById("profileLocations").value = (value.preferred_locations || []).join(", ");
+  document.getElementById("profileBio").value = value.bio || value.notes || "";
+}
+
+function fillDetailsEditor(profile) {
+  const value = profile || {};
+  renderProfileTags("roles", Array.isArray(value.target_roles) ? value.target_roles : []);
+  renderProfileTags("skills", Array.isArray(value.key_skills) ? value.key_skills : []);
+  document.getElementById("profileLocations").value =
+    (Array.isArray(value.preferred_locations) ? value.preferred_locations : []).join(", ");
   document.getElementById("profileWorkMode").value = value.work_mode || "";
-  document.getElementById("profileNotes").value = value.notes || "";
+  renderProfileEntries("education", value.education || []);
+  renderProfileEntries("experience", value.experience || []);
+  renderProfileEntries("projects", value.projects || []);
+}
+
+function setProfileDisplayValue(elementId, value, fallback) {
+  const element = document.getElementById(elementId);
+  const hasValue = typeof value === "string" && value.trim();
+  element.textContent = hasValue ? value.trim() : fallback;
+  element.classList.toggle("is-empty", !hasValue);
+}
+
+function renderProfileDisplayTags(containerId, values) {
+  const container = document.getElementById(containerId);
+  container.replaceChildren();
+  if (!Array.isArray(values) || !values.length) {
+    const empty = document.createElement("span");
+    empty.className = "profile-display-empty";
+    empty.textContent = "Not added yet";
+    container.append(empty);
+    return;
+  }
+  for (const value of values) {
+    const tag = document.createElement("span");
+    tag.className = "profile-display-tag";
+    tag.textContent = value;
+    container.append(tag);
+  }
+}
+
+function renderProfileDisplayRecords(kind, entries) {
+  const settings = {
+    education: {
+      containerId: "profileDisplayEducation",
+      titleKey: "degree",
+      fields: [
+        { key: "institution", label: "Institution" },
+        { key: "field", label: "Field of study" },
+        { key: "graduation_year", label: "Graduation year" }
+      ]
+    },
+    experience: {
+      containerId: "profileDisplayExperience",
+      titleKey: "title",
+      fields: [
+        { key: "company", label: "Company" },
+        { key: "duration", label: "Duration" },
+        { key: "description", label: "Details" }
+      ]
+    },
+    projects: {
+      containerId: "profileDisplayProjects",
+      titleKey: "name",
+      fields: [
+        { key: "description", label: "Details" },
+        { key: "url", label: "Link", link: true }
+      ]
+    }
+  }[kind];
+  const container = document.getElementById(settings.containerId);
+  const values = Array.isArray(entries)
+    ? entries.filter(entry => entry && typeof entry === "object")
+    : [];
+  container.replaceChildren();
+  if (!values.length) {
+    const empty = document.createElement("span");
+    empty.className = "profile-display-empty";
+    empty.textContent = "Not added yet";
+    container.append(empty);
+    return;
+  }
+
+  for (const entry of values) {
+    const card = document.createElement("article");
+    card.className = "profile-record-card";
+    const heading = document.createElement("strong");
+    heading.textContent = entry[settings.titleKey] || "Details not added";
+    card.append(heading);
+    for (const field of settings.fields) {
+      const value = typeof entry[field.key] === "string" ? entry[field.key].trim() : "";
+      if (!value) continue;
+      const detail = document.createElement("p");
+      if (field.link) {
+        try {
+          const url = new URL(value);
+          if (url.protocol === "https:" || url.protocol === "http:") {
+            const link = document.createElement("a");
+            link.href = url.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = value;
+            detail.append(link);
+          } else {
+            detail.textContent = value;
+          }
+        } catch {
+          detail.textContent = value;
+        }
+      } else {
+        detail.textContent = field.label ? `${field.label}: ${value}` : value;
+      }
+      card.append(detail);
+    }
+    container.append(card);
+  }
+}
+
+function renderProfileDisplay(profile) {
+  const value = profile || {};
+  setProfileDisplayValue("profileDisplayName", value.name, "Your name");
+  setProfileDisplayValue("profileDisplayHeadline", value.headline, "Add a headline");
+  setProfileDisplayValue("profileDisplayBio", value.bio || value.notes, "Add a short bio");
+  setProfileDisplayValue(
+    "profileDisplayLocations",
+    Array.isArray(value.preferred_locations) ? value.preferred_locations.join(", ") : "",
+    "No preference"
+  );
+  setProfileDisplayValue("profileDisplayWorkMode", value.work_mode, "No preference");
+  renderProfileDisplayTags("profileDisplayRoles", value.target_roles);
+  renderProfileDisplayTags("profileDisplaySkills", value.key_skills);
+  renderProfileDisplayRecords("education", value.education);
+  renderProfileDisplayRecords("experience", value.experience);
+  renderProfileDisplayRecords("projects", value.projects);
+}
+
+function setProfileEditMode(section, editing) {
+  const config = PROFILE_SECTION_CONFIG[section];
+  if (!config) return;
+  const display = document.getElementById(config.displayId);
+  const editor = document.getElementById(config.editorId);
+  const card = document.getElementById(config.cardId);
+  const editButton = document.querySelector(`[data-profile-edit="${section}"]`);
+  if (section === "identity") fillIdentityEditor(currentProfile);
+  else fillDetailsEditor(currentProfile);
+  display.classList.toggle("hidden", editing);
+  editor.classList.toggle("hidden", !editing);
+  editButton.classList.toggle("hidden", editing);
+  card.classList.toggle("is-editing", editing);
+  if (editing) {
+    const firstField = editor.querySelector("input, textarea, select");
+    if (firstField) firstField.focus();
+  } else {
+    renderProfileAvatar();
+  }
+}
+
+function initialsForName(name) {
+  return name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+    .map(part => part.charAt(0).toUpperCase()).join("") || "?";
+}
+
+function renderProfileAvatar() {
+  const container = document.getElementById("profileAvatar");
+  const name = document.getElementById("profileName").value.trim()
+    || (currentProfile && currentProfile.name) || "";
+  const picture = currentAuthUser && currentAuthUser.picture;
+  container.replaceChildren();
+  container.setAttribute("aria-label", name ? `${name}'s profile` : "Profile photo or initials");
+  if (picture) {
+    try {
+      const pictureUrl = new URL(picture);
+      if (pictureUrl.protocol === "https:") {
+        const image = document.createElement("img");
+        image.src = pictureUrl.href;
+        image.alt = "";
+        image.addEventListener("error", () => {
+          container.textContent = initialsForName(name || currentAuthUser.name || "");
+        }, { once: true });
+        container.append(image);
+        return;
+      }
+    } catch (error) {
+      console.warn("Could not display the Google profile photo.", error);
+    }
+  }
+  container.textContent = initialsForName(name || (currentAuthUser && currentAuthUser.name) || "");
+}
+
+function readProfileEntries(kind) {
+  const config = PROFILE_ENTRY_CONFIG[kind];
+  return [...document.querySelectorAll(`#${config.containerId} .profile-entry-card`)]
+    .map(card => Object.fromEntries(config.fields.map(field => [
+      field.key,
+      card.querySelector(`[data-profile-entry-field="${field.key}"]`).value.trim()
+    ])))
+    .filter(entry => Object.values(entry).some(Boolean));
+}
+
+function renderProfileEntries(kind, entries) {
+  const config = PROFILE_ENTRY_CONFIG[kind];
+  const container = document.getElementById(config.containerId);
+  const values = Array.isArray(entries)
+    ? entries.filter(entry => entry && typeof entry === "object").slice(0, 8)
+    : [];
+  container.replaceChildren();
+  if (!values.length) {
+    const empty = document.createElement("p");
+    empty.className = "profile-entry-empty";
+    empty.textContent = `Add ${kind === "education" ? "your education" : kind === "experience" ? "your experience" : "a project"} to your profile.`;
+    container.append(empty);
+  }
+
+  values.forEach((entry, index) => {
+    const card = document.createElement("div");
+    card.className = "profile-entry-card";
+    const heading = document.createElement("div");
+    heading.className = "profile-entry-card-heading";
+    const title = document.createElement("strong");
+    title.textContent = `${kind === "education" ? "Education" : kind === "experience" ? "Experience" : "Project"} ${index + 1}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "profile-remove-button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      renderProfileEntries(kind, readProfileEntries(kind).filter((_, itemIndex) => itemIndex !== index));
+    });
+    heading.append(title, remove);
+
+    const fields = document.createElement("div");
+    fields.className = "profile-entry-fields";
+    for (const field of config.fields) {
+      const label = document.createElement("label");
+      label.className = "profile-field";
+      if (field.multiline) label.classList.add("profile-field-wide");
+      const caption = document.createElement("span");
+      caption.textContent = field.label;
+      const control = document.createElement(field.multiline ? "textarea" : "input");
+      control.className = "profile-control";
+      control.maxLength = field.maxLength;
+      control.placeholder = field.placeholder;
+      control.dataset.profileEntryField = field.key;
+      control.value = entry[field.key] || "";
+      if (field.multiline) control.rows = 3;
+      label.append(caption, control);
+      fields.append(label);
+    }
+    card.append(heading, fields);
+    container.append(card);
+  });
+  const addButton = document.querySelector(`[data-add-profile-entry="${kind}"]`);
+  addButton.disabled = values.length >= 8;
+}
+
+function profileTags(kind) {
+  const container = document.getElementById(kind === "roles" ? "profileRolesTags" : "profileSkillsTags");
+  return [...container.querySelectorAll(".profile-tag > span")].map(tag => tag.textContent);
+}
+
+function renderProfileTags(kind, values) {
+  const container = document.getElementById(kind === "roles" ? "profileRolesTags" : "profileSkillsTags");
+  container.replaceChildren();
+  for (const value of values) {
+    const tag = document.createElement("span");
+    tag.className = "profile-tag";
+    const label = document.createElement("span");
+    label.textContent = value;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${value}`);
+    remove.addEventListener("click", () => {
+      renderProfileTags(kind, profileTags(kind).filter(item => item !== value));
+    });
+    tag.append(label, remove);
+    container.append(tag);
+  }
+}
+
+function addProfileTag(kind, rawValue) {
+  const value = rawValue.trim();
+  if (!value) return false;
+  const values = profileTags(kind);
+  if (values.some(item => item.toLocaleLowerCase() === value.toLocaleLowerCase())) return false;
+  renderProfileTags(kind, [...values, value]);
+  return true;
+}
+
+function setupProfileTagInput(kind, inputId) {
+  const input = document.getElementById(inputId);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addProfileTag(kind, input.value);
+      input.value = "";
+    } else if (event.key === "Backspace" && !input.value && profileTags(kind).length) {
+      const tags = profileTags(kind);
+      renderProfileTags(kind, tags.slice(0, -1));
+    }
+  });
 }
 
 async function loadProfile() {
@@ -732,35 +1087,51 @@ async function loadProfile() {
   fillProfileForm(currentProfile);
 }
 
-async function saveProfile() {
-  const button = document.getElementById("saveProfileButton");
-  const status = document.getElementById("profileStatus");
+async function saveProfileSection(section) {
+  if (profileSaving) return;
+  const config = PROFILE_SECTION_CONFIG[section];
+  const button = document.getElementById(config.saveButtonId);
+  const status = document.getElementById(config.statusId);
+  const changes = section === "identity"
+    ? {
+      name: document.getElementById("profileName").value.trim(),
+      headline: document.getElementById("profileHeadline").value.trim(),
+      bio: document.getElementById("profileBio").value.trim()
+    }
+    : {
+      target_roles: profileTags("roles"),
+      key_skills: profileTags("skills"),
+      preferred_locations: splitList(document.getElementById("profileLocations").value),
+      work_mode: document.getElementById("profileWorkMode").value,
+      education: readProfileEntries("education"),
+      experience: readProfileEntries("experience"),
+      projects: readProfileEntries("projects")
+    };
+  const updatedProfile = { ...(currentProfile || {}), ...changes };
+  profileSaving = true;
   button.disabled = true;
-  status.textContent = "Saving profile...";
+  status.textContent = "Saving changes...";
+  document.querySelectorAll(".profile-edit-button, .profile-editor-actions button").forEach(
+    control => { control.disabled = true; }
+  );
+
   let localProfileSaved = true;
-  currentProfile = {
-    name: document.getElementById("profileName").value.trim(),
-    headline: document.getElementById("profileHeadline").value.trim(),
-    target_roles: splitList(document.getElementById("profileRoles").value, "\n"),
-    key_skills: splitList(document.getElementById("profileSkills").value),
-    preferred_locations: splitList(document.getElementById("profileLocations").value),
-    work_mode: document.getElementById("profileWorkMode").value,
-    notes: document.getElementById("profileNotes").value.trim()
-  };
   try {
-    localStorage.setItem(localStorageKey(PROFILE_STORAGE_KEY), JSON.stringify(currentProfile));
+    localStorage.setItem(localStorageKey(PROFILE_STORAGE_KEY), JSON.stringify(updatedProfile));
   } catch (error) {
     localProfileSaved = false;
     console.warn("Could not store the profile in this browser", error);
   }
+
   try {
     const response = await fetch("/api/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(currentProfile)
+      body: JSON.stringify(updatedProfile)
     });
     if (!response.ok) throw new Error(`Profile storage returned HTTP ${response.status}`);
     const result = await response.json();
+    currentProfile = result.profile || updatedProfile;
     if (result.stored) {
       status.textContent = "Profile saved to your configured database.";
     } else if (result.storage_mode === "local_json") {
@@ -770,13 +1141,26 @@ async function saveProfile() {
     } else {
       status.textContent = "Profile saved to browser storage is unavailable; configure a database for persistence.";
     }
+    renderProfileDisplay(currentProfile);
+    renderProfileAvatar();
+    setProfileEditMode(section, false);
   } catch (error) {
-    status.textContent = localProfileSaved
-      ? "Profile saved in this browser; server-side sync is unavailable."
-      : "Profile could not be saved. Check browser storage and server configuration.";
-    console.warn("Profile remains saved in this browser.", error);
+    if (localProfileSaved) {
+      currentProfile = updatedProfile;
+      renderProfileDisplay(currentProfile);
+      renderProfileAvatar();
+      status.textContent = "Profile saved in this browser; server-side sync is unavailable.";
+      setProfileEditMode(section, false);
+    } else {
+      status.textContent = "Profile could not be saved. Check browser storage and server configuration.";
+    }
+    console.warn("Could not sync the profile to the server.", error);
   } finally {
+    profileSaving = false;
     button.disabled = false;
+    document.querySelectorAll(".profile-edit-button, .profile-editor-actions button").forEach(
+      control => { control.disabled = false; }
+    );
   }
 }
 
@@ -1131,11 +1515,44 @@ savedTab.addEventListener("click", () => {
   setActiveView("saved");
   loadReportLists(true);
 });
-document.getElementById("saveProfileButton").addEventListener("click", saveProfile);
+document.querySelectorAll("[data-profile-edit]").forEach(button => {
+  button.addEventListener("click", () => {
+    if (!profileSaving) setProfileEditMode(button.dataset.profileEdit, true);
+  });
+});
+document.querySelectorAll("[data-profile-cancel]").forEach(button => {
+  button.addEventListener("click", () => {
+    if (!profileSaving) setProfileEditMode(button.dataset.profileCancel, false);
+  });
+});
+document.getElementById("saveProfileIdentityButton").addEventListener(
+  "click",
+  () => saveProfileSection("identity")
+);
+document.getElementById("saveProfileDetailsButton").addEventListener(
+  "click",
+  () => saveProfileSection("details")
+);
 document.getElementById("toggleSaveCurrentReport").addEventListener("click", saveCurrentReport);
 document.getElementById("clearHistoryButton").addEventListener("click", clearReportHistory);
 document.getElementById("googleLoginButton").addEventListener("click", loginWithGoogle);
 document.getElementById("signOutButton").addEventListener("click", signOutGoogle);
+setupProfileTagInput("roles", "profileRolesInput");
+setupProfileTagInput("skills", "profileSkillsInput");
+document.getElementById("profileName").addEventListener("input", renderProfileAvatar);
+document.querySelectorAll("[data-add-profile-entry]").forEach(button => {
+  button.addEventListener("click", () => {
+    const kind = button.dataset.addProfileEntry;
+    const config = PROFILE_ENTRY_CONFIG[kind];
+    if (!config) return;
+    const emptyEntry = Object.fromEntries(config.fields.map(field => [field.key, ""]));
+    renderProfileEntries(kind, [...readProfileEntries(kind), emptyEntry]);
+    const firstField = document.querySelector(
+      `#${config.containerId} .profile-entry-card:last-child input, #${config.containerId} .profile-entry-card:last-child textarea`
+    );
+    if (firstField) firstField.focus();
+  });
+});
 document.querySelectorAll(".google-prompt-button").forEach(button => {
   button.addEventListener("click", loginWithGoogle);
 });

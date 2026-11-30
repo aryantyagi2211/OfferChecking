@@ -93,14 +93,38 @@ class AnalyzeResponse(BaseModel):
     job_id: str
 
 
+class ProfileEducation(BaseModel):
+    degree: str = Field(default="", max_length=120)
+    institution: str = Field(default="", max_length=160)
+    field: str = Field(default="", max_length=120)
+    graduation_year: str = Field(default="", max_length=20)
+
+
+class ProfileExperience(BaseModel):
+    title: str = Field(default="", max_length=120)
+    company: str = Field(default="", max_length=160)
+    duration: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=1000)
+
+
+class ProfileProject(BaseModel):
+    name: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=1000)
+    url: str = Field(default="", max_length=500)
+
+
 class UserProfile(BaseModel):
     name: str = Field(default="", max_length=100)
     headline: str = Field(default="", max_length=180)
+    bio: str = Field(default="", max_length=2000)
     target_roles: list[str] = Field(default_factory=list, max_length=10)
     key_skills: list[str] = Field(default_factory=list, max_length=30)
     preferred_locations: list[str] = Field(default_factory=list, max_length=20)
     work_mode: str = Field(default="", max_length=50)
     notes: str = Field(default="", max_length=2000)
+    education: list[ProfileEducation] = Field(default_factory=list, max_length=8)
+    experience: list[ProfileExperience] = Field(default_factory=list, max_length=8)
+    projects: list[ProfileProject] = Field(default_factory=list, max_length=8)
 
 
 class ReportSaveRequest(BaseModel):
