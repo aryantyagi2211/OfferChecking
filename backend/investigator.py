@@ -42,20 +42,44 @@ def build_queries(
     role: str | None,
     website_url: str | None = None,
     company_domain: str | None = None,
+    recruiter: str | None = None,
+    email_domain: str | None = None,
+    pay: str | None = None,
+    fee_asked: bool | None = None,
+    urgency: str | None = None,
+    payment_channel: str | None = None,
 ) -> dict[str, str]:
     company_name = company or "unknown company"
-    role_name = role or "job role"
-    domain_url = company_domain if company_domain and "://" in company_domain else f"//{company_domain or ''}"
-    domain_host = urlparse(domain_url).hostname if company_domain else None
+    domain_source = company_domain or website_url
+    domain_url = (
+        domain_source
+        if domain_source and "://" in domain_source
+        else f"//{domain_source or ''}"
+    )
+    domain_host = urlparse(domain_url).hostname if domain_source else None
     site = f"site:{domain_host}" if domain_host else ""
     url = website_url or ""
-    return {
+    queries = {
         "official": f"{company_name} official website {url} {site}".strip(),
-        "careers": f"{company_name} careers {role_name} {site}".strip(),
-        "fraud_notice": f"{company_name} official recruitment fraud notice candidate fee",
-        "scam_reports": f"{company_name} fake job scam registration fee complaints",
+        "careers": f"{company_name} careers internships jobs {site}".strip(),
         "registration_news": f"{company_name} company registration business news",
     }
+    if role:
+        queries["role"] = f'{company_name} "{role}" job opening careers {site}'.strip()
+    if recruiter:
+        queries["recruiter"] = f'"{recruiter}" "{company_name}" recruiter hiring role'
+    if email_domain:
+        queries["email_domain"] = f'"{email_domain}" "{company_name}" recruiter official email'
+    if pay:
+        queries["pay"] = f'"{company_name}" "{role or "job"}" "{pay}" salary stipend'
+    if fee_asked is True or urgency or payment_channel:
+        queries["fraud_notice"] = (
+            f"{company_name} official recruitment fraud notice candidate fee {site}"
+        ).strip()
+        queries["scam_reports"] = (
+            f'"{company_name}" "{role or "job"}" recruitment fee scam urgency complaints'
+        )
+    return queries
 
 
 async def investigate(
@@ -64,11 +88,32 @@ async def investigate(
     website_url: str | None = None,
     company_domain: str | None = None,
     progress: ProgressCallback | None = None,
+    recruiter: str | None = None,
+    email_domain: str | None = None,
+    pay: str | None = None,
+    fee_asked: bool | None = None,
+    urgency: str | None = None,
+    payment_channel: str | None = None,
 ) -> dict[str, list[dict]]:
-    queries = build_queries(company, role, website_url, company_domain)
+    queries = build_queries(
+        company,
+        role,
+        website_url,
+        company_domain,
+        recruiter,
+        email_domain,
+        pay,
+        fee_asked,
+        urgency,
+        payment_channel,
+    )
     labels = {
         "official": "Finding the company's official site",
-        "careers": "Checking the careers page and role",
+        "careers": "Checking the company's careers pages",
+        "role": "Checking the specific role",
+        "recruiter": "Checking the named recruiter",
+        "email_domain": "Checking the sender's email domain",
+        "pay": "Checking the stated pay details",
         "fraud_notice": "Looking for the company's recruitment-fraud notice",
         "scam_reports": "Searching reports about fake offers",
         "registration_news": "Checking company registration and news",

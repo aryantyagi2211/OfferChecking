@@ -243,17 +243,29 @@ function escapeHtml(value) {
 }
 
 function sourceLabel(source) {
-  return `${source.domain} · ${source.source_type[0].toUpperCase()}${source.source_type.slice(1)}`;
+  const type = sourceTypeName(source.source_type);
+  return `${source.domain || "Source"} · ${type}`;
+}
+
+function sourceTypeName(sourceType) {
+  return ({
+    official: "Official domain",
+    job_board: "Job board",
+    news: "News",
+    forum: "Forum",
+    unknown: "Other"
+  })[sourceType] || "Other";
 }
 
 function highlightOffer(text, claims) {
   let html = escapeHtml(text);
-  [...claims]
+  [...(Array.isArray(claims) ? claims : [])]
     .filter(claim => claim.highlight)
     .sort((a, b) => b.highlight.length - a.highlight.length)
     .forEach(claim => {
       const escaped = claim.highlight.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      html = html.replace(new RegExp(`(${escaped})`, "i"), `<mark class="highlight ${claim.status.toLowerCase()}">$1</mark>`);
+      const state = claim.basis === "offer_text" ? "offer-signal" : claim.status.toLowerCase();
+      html = html.replace(new RegExp(`(${escaped})`, "i"), `<mark class="highlight ${state}">$1</mark>`);
     });
   return html;
 }
@@ -261,7 +273,7 @@ function highlightOffer(text, claims) {
 function verdictName(level) {
   if (level === "HIGH_RISK") return "HIGH RISK";
   if (level === "NO_RED_FLAGS_FOUND") return "EVIDENCE FOUND";
-  return "UNVERIFIED";
+  return "COULD NOT CONFIRM";
 }
 
 function renderVerdict(report) {
@@ -272,6 +284,7 @@ function renderVerdict(report) {
     : report.verdict_level === "NO_RED_FLAGS_FOUND"
       ? "no-red-flags"
       : "unverified";
+  const redFlags = Array.isArray(report.red_flags) ? report.red_flags : [];
   card.className = `verdict-card lg:col-span-8 ${stateClass}`;
   card.innerHTML = `
     <div>
@@ -281,7 +294,15 @@ function renderVerdict(report) {
       </div>
       <h2>${escapeHtml(report.headline)}</h2>
       <p>${escapeHtml(report.summary)}</p>
-      ${report.verdict_level === "NO_RED_FLAGS_FOUND" ? '<span class="not-guarantee">Not a guarantee.</span>' : ""}
+      ${redFlags.length ? `
+        <div class="red-flag-summary">
+          <strong>Signals found</strong>
+          <ul>${redFlags.map(flag => `<li>${escapeHtml(flag)}</li>`).join("")}</ul>
+        </div>
+      ` : ""}
+      ${report.verdict_level === "NO_RED_FLAGS_FOUND"
+        ? '<span class="not-guarantee">No red flags found. Not a guarantee; confirm the recruiter.</span>'
+        : ""}
     </div>
     <div class="verdict-actions">
       <button class="primary-button" id="doNowButton">Do this now</button>
@@ -306,10 +327,16 @@ function renderRelevance(report) {
       : report.relevance_verdict === "POTENTIAL_MATCH"
         ? "Potential match"
         : "Low match";
-  const matches = [
+  const legacyMatches = [
     ...(report.matched_roles || []),
     ...(report.skill_matches || []).map(skill => `Skill: ${skill}`)
   ];
+  const matches = Array.isArray(report.match_bullets)
+    ? report.match_bullets
+    : legacyMatches;
+  const mismatches = Array.isArray(report.mismatch_bullets)
+    ? report.mismatch_bullets
+    : (report.gaps_or_flags || []);
   const contextOverlap = Number.isInteger(report.profile_context_match)
     ? `<div class="profile-context-match">Background overlap <strong>${report.profile_context_match}%</strong></div>`
     : "";
@@ -321,31 +348,38 @@ function renderRelevance(report) {
     <span class="relevance-verdict">${escapeHtml(verdict)}</span>
     <p>${escapeHtml(report.relevance_summary || "Set up your profile to assess this offer.")}</p>
     ${contextOverlap}
-    ${matches.length ? `<div class="match-chips">${matches.map(item => `<span>${escapeHtml(item)}</span>`).join("")}</div>` : ""}
-    ${(report.gaps_or_flags || []).length
-      ? `<details class="relevance-gaps"><summary>Gaps and flags (${report.gaps_or_flags.length})</summary><ul>${report.gaps_or_flags.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>`
-      : ""}
+    ${matches.length || mismatches.length ? `
+      <div class="relevance-bullets">
+        ${matches.length ? `<div><strong>Matches</strong><ul>${matches.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
+        ${mismatches.length ? `<div><strong>Not confirmed / mismatches</strong><ul>${mismatches.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
+      </div>
+    ` : ""}
   `;
 }
 
 function renderClaims(report) {
   const ledger = document.getElementById("claimLedger");
-  ledger.innerHTML = report.claims.map(claim => {
+  ledger.innerHTML = (Array.isArray(report.claims) ? report.claims : []).map(claim => {
     const statusClass = claim.status.toLowerCase();
-    const label = claim.status === "SUPPORTED" ? "Confirmed"
+    const displayClass = claim.basis === "offer_text" ? "offer-text" : statusClass;
+    const label = claim.basis === "offer_text" && claim.status === "SUPPORTED" ? "From offer text"
+      : claim.status === "SUPPORTED" ? "Confirmed"
       : claim.status === "CONTRADICTED" ? "Contradicted"
         : "Could not confirm";
-    const sources = claim.evidence_ids
+    const sourceIds = [...new Set(Array.isArray(claim.evidence_ids) ? claim.evidence_ids : [])];
+    const sources = sourceIds
       .map(id => report.sources.find(source => source.id === id))
       .filter(Boolean);
     const sourceMarkup = sources.length
       ? sources.map(source => `<a class="source-chip" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceLabel(source))}</a>`).join(" ")
-      : '<span class="no-source">No matching source returned</span>';
+      : claim.basis === "offer_text"
+        ? '<span class="offer-text-basis">Based on offer text</span>'
+        : '<span class="no-source">No matching source returned</span>';
     return `
       <div class="claim-row">
-        <span class="status-dot ${statusClass}"></span>
+        <span class="status-dot ${displayClass}"></span>
         <div>
-          <span class="claim-label ${statusClass}">${label}</span>
+          <span class="claim-label ${displayClass}">${label}</span>
           <strong>${escapeHtml(claim.text)}</strong>
           <p>${escapeHtml(claim.reason)}</p>
           ${sourceMarkup}
@@ -357,7 +391,7 @@ function renderClaims(report) {
 }
 
 function renderActions(report) {
-  document.getElementById("doNowList").innerHTML = report.do_this
+  document.getElementById("doNowList").innerHTML = (report.do_this || [])
     .map(step => `<li>${escapeHtml(step)}</li>`).join("");
   document.getElementById("cantVerifyList").innerHTML = report.cant_verify
     .map(item => `<li>${escapeHtml(item)}</li>`).join("");
@@ -620,15 +654,11 @@ function clearFileAttachment() {
 
 function renderProgress() {
   const steps = [
-    ["Reading the offer", "Waiting", "running"],
-    ["Finding the company's official site", "Waiting", "waiting"],
-    ["Checking careers and the role", "Waiting", "waiting"],
-    ["Looking for fraud notices and reports", "Waiting", "waiting"],
-    ["Checking company registration and news", "Waiting", "waiting"],
-    ["Writing your result", "Waiting", "waiting"]
+    ["reading", "Reading the offer", "Waiting", "running"],
+    ["writing", "Writing your result", "Waiting", "waiting"]
   ];
-  document.getElementById("progressSteps").innerHTML = steps.map(([label, detail, status], index) => `
-    <div class="progress-step" data-step="${["reading","search_official","search_careers","search_fraud_notice","search_registration_news","writing"][index]}">
+  document.getElementById("progressSteps").innerHTML = steps.map(([id, label, detail, status]) => `
+    <div class="progress-step" data-step="${id}" data-status="${status}">
       <span class="step-icon ${status}">${status === "done" ? "✓" : ""}</span>
       <div><strong>${label}</strong><small class="step-detail">${detail}</small></div>
     </div>
@@ -671,9 +701,17 @@ function connectLiveSteps(jobId) {
           ? "Text extracted · analysis continuing"
           : "extracting");
       }
-      const existing = document.querySelector(`[data-step="${message.id}"]`);
+      let existing = document.querySelector(`[data-step="${message.id}"]`);
+      if (!existing && message.id.startsWith("search_")) {
+        existing = document.createElement("div");
+        existing.className = "progress-step";
+        existing.dataset.step = message.id;
+        existing.innerHTML = '<span class="step-icon"></span><div><strong></strong><small class="step-detail"></small></div>';
+        document.getElementById("progressSteps").appendChild(existing);
+      }
       if (existing) {
         existing.dataset.status = message.status;
+        existing.querySelector("strong").textContent = message.label;
         const icon = existing.querySelector(".step-icon");
         icon.className = `step-icon ${message.status}`;
         icon.textContent = message.status === "done" ? "✓" : "";
@@ -681,8 +719,9 @@ function connectLiveSteps(jobId) {
           message.query ? `Searched: "${message.query}"` : message.label;
       }
       const completed = document.querySelectorAll(".progress-step[data-status='done']").length;
+      const total = document.querySelectorAll(".progress-step").length;
       document.getElementById("progressFill").style.width =
-        `${Math.max(5, Math.round((completed / 6) * 100))}%`;
+        `${Math.max(5, Math.round((completed / Math.max(total, 1)) * 100))}%`;
     }
     if (message.type === "report") {
       stream.close();
@@ -1437,7 +1476,7 @@ function openSources() {
   if (!report) return;
   document.getElementById("sourceList").innerHTML = report.sources.map(source => `
     <article class="source-card">
-      <span class="source-tag">${source.source_type[0].toUpperCase()}${source.source_type.slice(1)}</span>
+      <span class="source-tag">${escapeHtml(sourceTypeName(source.source_type))}</span>
       <h3>${escapeHtml(source.title)}</h3>
       <p>${escapeHtml(source.domain)}</p>
       <p>${escapeHtml(source.snippet)}</p>

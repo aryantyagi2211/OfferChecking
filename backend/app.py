@@ -33,7 +33,7 @@ if __package__:
         gemini_extract_image,
         validate_offer_text,
     )
-    from .report import compose_report
+    from .report import compose_report, dynamic_actions, red_flag_details
     from .relevance import score_relevance
     from .rule_engine import build_findings
     from . import user_storage
@@ -53,7 +53,7 @@ else:
         gemini_extract_image,
         validate_offer_text,
     )
-    from report import compose_report
+    from report import compose_report, dynamic_actions, red_flag_details
     from relevance import score_relevance
     from rule_engine import build_findings
     import user_storage
@@ -554,6 +554,12 @@ async def stream(job_id: str):
                 offer.website_url,
                 offer.company_domain,
                 report_progress,
+                recruiter=offer.recruiter,
+                email_domain=offer.email_domain,
+                pay=offer.pay,
+                fee_asked=offer.fee_asked,
+                urgency=offer.urgency,
+                payment_channel=offer.payment_channel,
             ))
             while not investigation.done() or not progress_queue.empty():
                 try:
@@ -565,6 +571,7 @@ async def stream(job_id: str):
 
             evidence = process_evidence(groups, offer)
             findings, flags, verdict = build_findings(offer, evidence, offer_text)
+            rule_flags = list(flags)
             flags.extend(file_flags)
             yield encode({
                 "type": "step",
@@ -584,7 +591,17 @@ async def stream(job_id: str):
             )
             report["evidence_mode"] = "live"
             report["demo_fallback"] = used_demo_fallback
-            report.update(score_relevance(job["profile"], offer.role, offer_text))
+            relevance = score_relevance(job["profile"], offer.role, offer_text)
+            report.update(relevance)
+            report["red_flags"] = red_flag_details(rule_flags, offer)
+            report["do_this"] = dynamic_actions(
+                offer,
+                findings,
+                flags,
+                verdict,
+                job["profile"],
+                relevance,
+            )
             report["profile_snapshot"] = {
                 field: job["profile"].get(field, [])
                 for field in ("target_roles", "key_skills", "preferred_locations")

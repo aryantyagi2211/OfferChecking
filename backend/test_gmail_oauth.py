@@ -638,7 +638,7 @@ async def run_gmail_oauth_checks():
                     assert "Role: Data Intern" in text
                     return ExtractedOffer(company="Example", role="Data Intern"), False
 
-                async def fake_investigate(company, role, website, domain, progress):
+                async def fake_investigate(company, role, website, domain, progress, **kwargs):
                     return []
 
                 async def fake_compose_report(offer, evidence, findings, flags, verdict, language, offer_text):

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 if __package__:
     from .models import Evidence, ExtractedOffer
@@ -7,18 +7,51 @@ else:
     from models import Evidence, ExtractedOffer
 
 
+JOB_BOARD_DOMAINS = {
+    "glassdoor.com",
+    "indeed.com",
+    "indeed.co.in",
+    "internshala.com",
+    "hirist.tech",
+    "linkedin.com",
+    "monsterindia.com",
+    "naukri.com",
+    "shine.com",
+    "unstop.com",
+    "wellfound.com",
+}
+
+
+def _host_matches(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
+
+
+def _dedupe_key(url: str) -> str:
+    parsed = urlparse(url)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid"}
+    ]
+    return urlunparse(parsed._replace(query=urlencode(query), fragment=""))
+
+
 def source_type(url: str, company_domain: str | None) -> str:
-    domain = urlparse(url).netloc.lower()
-    if any(name in domain for name in ("reddit.", "quora.", "forum.")):
+    host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    if any(_host_matches(host, domain) for domain in ("reddit.com", "quora.com")) or host.startswith("forum."):
         return "forum"
-    if any(name in domain for name in ("news.", "timesofindia.", "hindustantimes.")):
+    if any(
+        _host_matches(host, domain)
+        for domain in ("news.google.com", "timesofindia.com", "hindustantimes.com")
+    ):
         return "news"
-    host = domain.removeprefix("www.")
     if company_domain:
         domain_url = company_domain if "://" in company_domain else f"//{company_domain}"
         expected = (urlparse(domain_url).hostname or company_domain).lower().removeprefix("www.")
-        if host == expected or host.endswith(f".{expected}"):
+        if _host_matches(host, expected):
             return "official"
+    if any(_host_matches(host, domain) for domain in JOB_BOARD_DOMAINS):
+        return "job_board"
     return "unknown"
 
 
@@ -38,12 +71,21 @@ def process_evidence(groups: dict[str, list[dict]], offer: ExtractedOffer) -> li
             parsed_url = urlparse(url)
             if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
                 continue
+            dedupe_key = _dedupe_key(url)
             query_type = group_name if group_name in {
-                "official", "careers", "fraud_notice", "scam_reports", "registration_news"
+                "official",
+                "careers",
+                "role",
+                "recruiter",
+                "email_domain",
+                "pay",
+                "fraud_notice",
+                "scam_reports",
+                "registration_news",
             } else None
-            if url in seen:
-                if query_type and query_type not in seen[url].query_types:
-                    seen[url].query_types.append(query_type)
+            if dedupe_key in seen:
+                if query_type and query_type not in seen[dedupe_key].query_types:
+                    seen[dedupe_key].query_types.append(query_type)
                 continue
             title = result.get("title") or result.get("name") or "Search result"
             contents = result.get("contents") or {}
@@ -64,7 +106,7 @@ def process_evidence(groups: dict[str, list[dict]], offer: ExtractedOffer) -> li
                 snippet = str(snippets)
             if not snippet:
                 snippet = str(result.get("description") or "")
-            domain = parsed_url.netloc.removeprefix("www.")
+            domain = (parsed_url.hostname or "").removeprefix("www.")
             item = Evidence(
                 id=f"e{len(evidence) + 1}",
                 claim_id="",
@@ -77,5 +119,5 @@ def process_evidence(groups: dict[str, list[dict]], offer: ExtractedOffer) -> li
                 query_types=[query_type] if query_type else [],
             )
             evidence.append(item)
-            seen[url] = item
+            seen[dedupe_key] = item
     return evidence

@@ -31,11 +31,21 @@ class Evidence(BaseModel):
     url: str
     title: str
     snippet: str
-    source_type: Literal["official", "news", "forum", "unknown"]
+    source_type: Literal["official", "job_board", "news", "forum", "unknown"]
     retrieved_at: str
     domain: str
     query_types: list[
-        Literal["official", "careers", "fraud_notice", "scam_reports", "registration_news"]
+        Literal[
+            "official",
+            "careers",
+            "role",
+            "recruiter",
+            "email_domain",
+            "pay",
+            "fraud_notice",
+            "scam_reports",
+            "registration_news",
+        ]
     ] = Field(default_factory=list)
 
 

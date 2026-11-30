@@ -8,6 +8,25 @@ else:
 
 
 FREE_EMAIL_DOMAINS = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com"}
+HIGH_PRESSURE_PATTERN = re.compile(
+    r"\b(?:act now|pay now|pay today|pay.{0,30}immediately|"
+    r"send.{0,20}(?:now|immediately)|confirm.{0,20}(?:now|immediately)|"
+    r"respond.{0,20}immediately|urgent(?:ly)?|today only|last chance|limited seats?|"
+    r"within\s+\d+\s*(?:minutes?|hours?)|or lose (?:the )?(?:offer|job|seat|opportunity)|"
+    r"expires? today)\b",
+    re.IGNORECASE,
+)
+SENSITIVE_REQUEST_PATTERN = re.compile(
+    r"\b(?:(?:send|share|provide|submit|enter|upload|verify)\b.{0,30}"
+    r"\b(otp|one[- ]time password|bank login|card details|cvv)\b|"
+    r"(otp|one[- ]time password|bank login|card details|cvv)\b.{0,30}"
+    r"\b(?:send|share|provide|submit|enter|upload|verify)\b)",
+    re.IGNORECASE,
+)
+SENSITIVE_NEGATION_PATTERN = re.compile(
+    r"\b(?:do not|don't|never|avoid|must not|should not)(?:\s+\w+){0,2}\s*$",
+    re.IGNORECASE,
+)
 NO_FEE_PHRASES = (
     "never asks candidates to pay",
     "never asks candidates for money",
@@ -27,6 +46,11 @@ def _query_sources(evidence: list[Evidence], *query_types: str) -> list[Evidence
     return [item for item in evidence if any(query_type in item.query_types for query_type in query_types)]
 
 
+def _unique_sources(evidence: list[Evidence], limit: int = 2) -> list[Evidence]:
+    unique = {item.id: item for item in evidence}
+    return list(unique.values())[:limit]
+
+
 def _highlight(value: str | None, offer_text: str) -> str | None:
     if not value:
         return None
@@ -41,8 +65,9 @@ def _finding(
     reason: str,
     evidence: list[Evidence] | None = None,
     highlight: str | None = None,
+    basis: str = "external_search",
 ) -> dict:
-    evidence = evidence or []
+    evidence = _unique_sources(evidence or [])
     return {
         "claim_id": claim_id,
         "text": text,
@@ -50,6 +75,7 @@ def _finding(
         "reason": reason,
         "evidence_ids": [item.id for item in evidence],
         "highlight": highlight,
+        "basis": basis,
     }
 
 
@@ -61,7 +87,7 @@ def build_findings(
     findings: list[dict] = []
     flags: list[str] = []
     official = [item for item in evidence if item.source_type == "official"]
-    company_domain_url = offer.company_domain or ""
+    company_domain_url = offer.company_domain or offer.website_url or ""
     company_domain_url = company_domain_url if "://" in company_domain_url else f"//{company_domain_url}"
     company_domain = (urlparse(company_domain_url).hostname or "").lower().removeprefix("www.")
 
@@ -99,22 +125,38 @@ def build_findings(
         _highlight(offer.company, offer_text),
     ))
 
+    recruiter_matches = [
+        item for item in official
+        if offer.recruiter and offer.recruiter.lower() in _text(item)
+    ]
+    recruiter_context = recruiter_matches or _query_sources(evidence, "recruiter")
     findings.append(_finding(
         "recruiter",
         f"Recruiter: {offer.recruiter}" if offer.recruiter else "Recruiter not named",
-        "UNVERIFIED",
-        "Official and careers search results are linked for checking, but cannot confirm this person."
-        if _query_sources(evidence, "official", "careers")
+        "SUPPORTED" if recruiter_matches else "UNVERIFIED",
+        "An official company result names this recruiter."
+        if recruiter_matches
+        else "Recruiter-specific results are linked, but cannot confirm this person's identity."
+        if recruiter_context
         else "Search results cannot confirm this person's identity.",
-        _query_sources(evidence, "official", "careers")[:1],
+        recruiter_context,
         highlight=_highlight(offer.recruiter, offer_text),
     ))
 
     domain_sources: list[Evidence] = []
     email_domain = (offer.email_domain or "").lower()
+    email_context = _query_sources(evidence, "email_domain")
+    official_email_sources = [
+        item for item in official
+        if (email_domain and (
+            item.domain == email_domain
+            or item.domain.endswith(f".{email_domain}")
+            or f"@{email_domain}" in _text(item)
+        ))
+    ]
     if email_domain and company_domain:
         if email_domain == company_domain or email_domain.endswith(f".{company_domain}"):
-            domain_sources = [item for item in official if item.domain == company_domain or item.domain.endswith(f".{company_domain}")]
+            domain_sources = official_email_sources
             domain_status = "SUPPORTED" if domain_sources else "UNVERIFIED"
             domain_reason = "The offer's email domain matches the supplied company domain." if domain_sources else "The matching domain could not be confirmed by an official result."
         else:
@@ -130,8 +172,10 @@ def build_findings(
     else:
         domain_status = "UNVERIFIED"
         domain_reason = "We could not confirm this sender's company domain."
-        if email_domain in FREE_EMAIL_DOMAINS and offer.company:
-            flags.append("free_email_recruiter")
+    if email_domain in FREE_EMAIL_DOMAINS and offer.company:
+        flags.append("free_email_recruiter")
+    if domain_status == "UNVERIFIED" and email_context:
+        domain_reason = "Sender-domain search results are linked, but do not confirm this address."
 
     findings.append(_finding(
         "email_or_domain",
@@ -141,7 +185,7 @@ def build_findings(
             "Official company pages are linked, but do not confirm this sender's address."
             if company_domain and official else domain_reason
         ),
-        (domain_sources or official[:1])[:2],
+        _unique_sources(domain_sources or email_context),
         _highlight(email_domain, offer_text) or _highlight(company_domain, offer_text),
     ))
 
@@ -149,7 +193,7 @@ def build_findings(
         item for item in official
         if offer.role and offer.role.lower() in _text(item)
     ]
-    role_context = role_matches or _query_sources(evidence, "careers")[:2]
+    role_context = role_matches or _query_sources(evidence, "role", "careers")
     findings.append(_finding(
         "role",
         f"Role: {offer.role}" if offer.role else "Role not named",
@@ -158,7 +202,7 @@ def build_findings(
         else "Careers search results are linked, but did not confirm this role."
         if role_context
         else "We could not confirm this role on official results.",
-        role_context[:2],
+        role_context,
         _highlight(offer.role, offer_text),
     ))
 
@@ -166,7 +210,7 @@ def build_findings(
         item for item in official
         if offer.pay and offer.pay.lower() in _text(item)
     ]
-    pay_context = pay_matches or _query_sources(evidence, "careers")[:2]
+    pay_context = pay_matches or _query_sources(evidence, "pay")
     findings.append(_finding(
         "pay",
         f"Pay: {offer.pay}" if offer.pay else "Pay not mentioned",
@@ -175,7 +219,7 @@ def build_findings(
         else "Related careers results are linked, but do not confirm this amount."
         if pay_context
         else "We could not confirm these pay details.",
-        pay_context[:2],
+        pay_context,
         _highlight(offer.pay, offer_text),
     ))
 
@@ -204,8 +248,9 @@ def build_findings(
         else "Fee request not confirmed",
         fee_status,
         fee_reason,
-        fee_context[:2],
+        fee_context,
         _highlight(offer.fee_amount, offer_text),
+        basis="offer_text",
     ))
 
     payment_channel = offer.payment_channel
@@ -227,25 +272,63 @@ def build_findings(
         "The offer names this payment channel." if payment_channel else "No payment channel was identified.",
         payment_context,
         highlight=_highlight(payment_channel, offer_text),
+        basis="offer_text",
     ))
 
+    high_pressure = bool(
+        HIGH_PRESSURE_PATTERN.search(offer_text)
+        or (
+            offer.urgency
+            and HIGH_PRESSURE_PATTERN.search(offer.urgency)
+        )
+    )
+    if high_pressure:
+        flags.append("high_pressure_urgency")
     findings.append(_finding(
         "urgency",
         f"Urgency: {offer.urgency}" if offer.urgency else "No urgency wording found",
-        "SUPPORTED" if offer.urgency else "UNVERIFIED",
-        "The offer uses time pressure." if offer.urgency else "No clear time pressure was identified.",
+        "SUPPORTED" if offer.urgency or high_pressure else "UNVERIFIED",
+        "The offer uses high-pressure urgency wording." if high_pressure
+        else "The offer includes a deadline, but no high-pressure wording was found."
+        if offer.urgency
+        else "No clear time pressure was identified.",
         highlight=_highlight(offer.urgency, offer_text),
+        basis="offer_text",
     ))
 
-    sensitive_request = re.search(
-        r"\b(otp|one[- ]time password|bank login|card details|cvv)\b",
-        offer_text,
-        flags=re.IGNORECASE,
+    sensitive_request = next(
+        (
+            match for match in SENSITIVE_REQUEST_PATTERN.finditer(offer_text)
+            if not SENSITIVE_NEGATION_PATTERN.search(
+                offer_text[max(0, match.start() - 40):match.start()]
+            )
+        ),
+        None,
     )
+    sensitive_term = next(
+        (group for group in sensitive_request.groups() if group),
+        None,
+    ) if sensitive_request else None
     if sensitive_request:
         flags.append("sensitive_info_requested")
+    findings.append(_finding(
+        "sensitive_info",
+        f"Sensitive information requested: {sensitive_term}"
+        if sensitive_term else "No sensitive information request found",
+        "SUPPORTED" if sensitive_request else "UNVERIFIED",
+        "The offer asks for sensitive account or payment details."
+        if sensitive_request else "No sensitive account or payment details were identified.",
+        highlight=sensitive_term,
+        basis="offer_text",
+    ))
 
-    if any(flag in flags for flag in ("asks_fee", "personal_payment_channel", "free_email_recruiter", "sensitive_info_requested")):
+    if any(flag in flags for flag in (
+        "asks_fee",
+        "personal_payment_channel",
+        "free_email_recruiter",
+        "high_pressure_urgency",
+        "sensitive_info_requested",
+    )):
         verdict = "HIGH_RISK"
     elif (
         findings[0]["status"] == "SUPPORTED"

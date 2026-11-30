@@ -8,7 +8,9 @@ import httpx
 
 import app as app_module
 from models import ExtractedOffer
+from report import dynamic_actions, red_flag_details
 from relevance import score_relevance
+from rule_engine import build_findings
 
 
 def check_profile_relevance():
@@ -50,11 +52,96 @@ def check_profile_relevance():
         "Data Analyst",
         "Data Analyst internship, remote in Bengaluru. Work with Python and SQL.",
     )
-    assert result["relevance_score"] == 88
+    assert result["relevance_score"] == 86
     assert result["relevance_verdict"] == "STRONG_MATCH"
     assert result["matched_roles"] == ["Data Analyst"]
     assert result["skill_matches"] == ["Python", "SQL"]
     assert any("Tableau" in item for item in result["gaps_or_flags"])
+    assert any("Target role match" in item for item in result["match_bullets"])
+    assert any("Tableau" in item for item in result["mismatch_bullets"])
+
+    full_profile = {
+        "target_roles": ["Data Analyst"],
+        "key_skills": ["Python", "SQL"],
+        "preferred_locations": ["Bengaluru"],
+        "work_mode": "Remote",
+        "education": [{
+            "degree": "BSc",
+            "institution": "Example University",
+            "field": "Computer Science",
+        }],
+        "experience": [{
+            "title": "Data Intern",
+            "company": "Example Co",
+            "description": "Built SQL dashboards",
+        }],
+        "projects": [{
+            "name": "OfferCheck",
+            "description": "Built an offer analysis tool",
+        }],
+    }
+    full_result = score_relevance(
+        full_profile,
+        "Data Analyst",
+        "Data Analyst in Bengaluru, remote. Python and SQL. BSc Computer Science "
+        "at Example University. Data Intern at Example Co built SQL dashboards. "
+        "OfferCheck offer analysis tool.",
+    )
+    assert full_result["relevance_score"] == 100
+    assert any("Education overlap" in item for item in full_result["match_bullets"])
+    assert any("Experience overlap" in item for item in full_result["match_bullets"])
+    assert any("Project overlap" in item for item in full_result["match_bullets"])
+    education_only = score_relevance(
+        {"education": [{"field": "Computer Science"}]},
+        None,
+        "Sales consultant role.",
+    )
+    assert education_only["relevance_score"] == 0
+    assert education_only["relevance_verdict"] != "PROFILE_NOT_SET"
+
+
+def check_dynamic_report_advice():
+    offer = ExtractedOffer(
+        company="Northgate Technologies",
+        recruiter="Rohit",
+        email_domain="gmail.com",
+        role="Data Analyst",
+        fee_asked=True,
+        fee_amount="Rs 1,999",
+        urgency="today",
+    )
+    offer_text = "Pay Rs 1,999 today only or this offer expires today."
+    findings, flags, verdict = build_findings(offer, [], offer_text)
+    profile = {
+        "target_roles": ["Data Analyst"],
+        "key_skills": ["Python"],
+        "preferred_locations": ["Bengaluru"],
+    }
+    relevance = score_relevance(profile, offer.role, offer_text)
+    actions = dynamic_actions(offer, findings, flags, verdict, profile, relevance)
+    assert verdict == "HIGH_RISK"
+    assert len(actions) == 3 and len(set(actions)) == 3
+    assert any("Rs 1,999" in item for item in actions)
+    assert any("Bengaluru" in item for item in actions)
+    assert all(len(item.split()) <= 12 for item in actions)
+    red_flags = red_flag_details(flags, offer)
+    assert any("Fee requested: Rs 1,999" in item for item in red_flags)
+    assert any("gmail.com" in item for item in red_flags)
+    assert any("High-pressure" in item for item in red_flags)
+
+    other_offer = ExtractedOffer(company="Riverbend Software", role="UX Designer")
+    other_findings, other_flags, other_verdict = build_findings(
+        other_offer, [], "UX Designer opportunity."
+    )
+    other_actions = dynamic_actions(
+        other_offer,
+        other_findings,
+        other_flags,
+        other_verdict,
+        {"target_roles": ["UX Designer"]},
+        score_relevance({"target_roles": ["UX Designer"]}, "UX Designer", "UX Designer opportunity."),
+    )
+    assert actions != other_actions
 
 
 async def check_profile_and_report_api():
@@ -279,10 +366,13 @@ async def check_account_scoped_remote_sync():
 
 
 async def check_analysis_includes_relevance():
+    investigation_inputs = {}
+
     async def fake_extract_offer(text, hints):
         return ExtractedOffer(company="Example", role="Data Analyst"), False
 
-    async def fake_investigate(company, role, website, domain, progress):
+    async def fake_investigate(company, role, website, domain, progress, **kwargs):
+        investigation_inputs.update(kwargs)
         return []
 
     async def fake_compose_report(offer, evidence, findings, flags, verdict, language, offer_text):
@@ -338,10 +428,21 @@ async def check_analysis_includes_relevance():
     assert report["relevance_verdict"] == "STRONG_MATCH"
     assert report["matched_roles"] == ["Data Analyst"]
     assert report["skill_matches"] == ["Python", "SQL"]
+    assert len(report["do_this"]) == 3
+    assert report["match_bullets"]
+    assert investigation_inputs == {
+        "recruiter": None,
+        "email_domain": None,
+        "pay": None,
+        "fee_asked": None,
+        "urgency": None,
+        "payment_channel": None,
+    }
 
 
 if __name__ == "__main__":
     check_profile_relevance()
+    check_dynamic_report_advice()
     asyncio.run(check_profile_and_report_api())
     asyncio.run(check_account_scoped_remote_sync())
     asyncio.run(check_analysis_includes_relevance())

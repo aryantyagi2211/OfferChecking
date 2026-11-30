@@ -10,7 +10,7 @@ import extractor
 import llm as llm_module
 import report as report_module
 from evidence import process_evidence
-from investigator import SEARCH_URL, search_one
+from investigator import SEARCH_URL, build_queries, search_one
 from models import Evidence, ExtractedOffer
 from report import validate_output
 from rule_engine import build_findings
@@ -65,11 +65,15 @@ for fixture in fixtures:
         assert verdict == "HIGH_RISK"
         assert fee_finding["status"] == "CONTRADICTED"
         assert fee_finding["evidence_ids"] == ["e1"]
+        assert fee_finding["basis"] == "offer_text"
         report = validate_output(
             {
                 "headline": "Do not pay this fee",
                 "summary": "We found an official notice about candidate fees.",
-                "claims": [{"claim_id": "fee_asked", "status": "SUPPORTED", "text": "invented", "reason": "The notice conflicts.", "evidence_ids": ["fake-id"]}],
+                "claims": [
+                    {"claim_id": "fee_asked", "status": "SUPPORTED", "text": "invented", "reason": "The notice conflicts.", "evidence_ids": ["fake-id"]},
+                    {"claim_id": "recruiter", "status": "SUPPORTED", "text": "Recruiter", "reason": "Unrelated source.", "evidence_ids": ["e1"]},
+                ],
                 "cant_verify": [],
                 "do_this": [],
                 "ask_them": [],
@@ -81,6 +85,9 @@ for fixture in fixtures:
         fee_report = next(item for item in report["claims"] if item["claim_id"] == "fee_asked")
         assert fee_report["status"] == "CONTRADICTED"
         assert fee_report["evidence_ids"] == ["e1"]
+        assert fee_report["basis"] == "offer_text"
+        recruiter_report = next(item for item in report["claims"] if item["claim_id"] == "recruiter")
+        assert recruiter_report["evidence_ids"] == []
     elif fixture["name"] == "legit_offer":
         assert verdict == "NO_RED_FLAGS_FOUND"
     elif fixture["name"] == "tiny_company_unverified":
@@ -115,11 +122,77 @@ email_finding = next(item for item in email_findings if item["claim_id"] == "ema
 assert email_finding["status"] == "CONTRADICTED"
 assert email_finding["evidence_ids"] == ["e2"]
 
+named_recruiter_evidence = Evidence(
+    id="e3",
+    claim_id="",
+    url="https://northgate.com/team",
+    title="Northgate recruiting team",
+    snippet="Priya Sharma is a recruiter on the Northgate hiring team.",
+    source_type="official",
+    retrieved_at="2026-11-21T10:42:00+05:30",
+    domain="northgate.com",
+)
+named_recruiter_offer = ExtractedOffer(
+    company="Northgate Technologies",
+    recruiter="Priya Sharma",
+    company_domain="northgate.com",
+)
+named_recruiter_findings, _, _ = build_findings(
+    named_recruiter_offer, [named_recruiter_evidence]
+)
+named_recruiter = next(
+    item for item in named_recruiter_findings if item["claim_id"] == "recruiter"
+)
+assert named_recruiter["status"] == "SUPPORTED"
+assert named_recruiter["evidence_ids"] == ["e3"]
+
 unknown_fee = ExtractedOffer(company="Unknown Co", role="Intern", fee_asked=None)
 unknown_fee_findings, _, unknown_fee_verdict = build_findings(unknown_fee, [])
 fee_finding = next(item for item in unknown_fee_findings if item["claim_id"] == "fee_asked")
 assert fee_finding["status"] == "UNVERIFIED"
 assert unknown_fee_verdict == "UNVERIFIED"
+
+urgent_offer = ExtractedOffer(company="Northgate", urgency="act now")
+urgent_findings, urgent_flags, urgent_verdict = build_findings(
+    urgent_offer,
+    [],
+    "Confirm your offer now or lose the job.",
+)
+assert "high_pressure_urgency" in urgent_flags
+assert urgent_verdict == "HIGH_RISK"
+assert next(item for item in urgent_findings if item["claim_id"] == "urgency")["basis"] == "offer_text"
+safety_warning_findings, safety_warning_flags, _ = build_findings(
+    ExtractedOffer(company="Northgate"),
+    [],
+    "Never share your OTP or bank details with anyone.",
+)
+assert "sensitive_info_requested" not in safety_warning_flags
+assert next(
+    item for item in safety_warning_findings if item["claim_id"] == "sensitive_info"
+)["status"] == "UNVERIFIED"
+
+basic_queries = build_queries("Northgate", "Data Analyst")
+assert {"official", "careers", "role", "registration_news"} <= set(basic_queries)
+assert "fraud_notice" not in basic_queries and "scam_reports" not in basic_queries
+website_queries = build_queries(
+    "Northgate",
+    "Data Analyst",
+    website_url="https://careers.northgate.example/about",
+)
+assert "site:careers.northgate.example" in website_queries["role"]
+targeted_queries = build_queries(
+    "Northgate",
+    "Data Analyst",
+    company_domain="northgate.example",
+    recruiter="Rohit Sharma",
+    email_domain="gmail.com",
+    pay="Rs 45,000/month",
+    fee_asked=True,
+)
+assert {"role", "recruiter", "email_domain", "pay", "fraud_notice", "scam_reports"} <= set(targeted_queries)
+assert "site:northgate.example" in targeted_queries["role"]
+assert "Rohit Sharma" in targeted_queries["recruiter"]
+assert "gmail.com" in targeted_queries["email_domain"]
 
 
 async def check_demo_extraction_fallbacks():
@@ -224,6 +297,11 @@ async def check_you_search_citation_mapping():
             "title": "Fake job fee reports",
             "snippet": "Candidates reported UPI registration fee requests in fake job messages.",
         },
+        {
+            "url": "https://profiles.example/recruiters/priya",
+            "title": "Priya recruiter profile",
+            "snippet": "Priya is listed as a recruiter for technology roles.",
+        },
     ]
 
     def mock_search(request):
@@ -237,9 +315,12 @@ async def check_you_search_citation_mapping():
             results = await search_one(client, "Infosys recruitment fraud")
         groups = {
             "official": [results[0]],
-            "careers": [results[1]],
+            "role": [results[1]],
             "fraud_notice": [results[0]],
             "scam_reports": [results[2]],
+            "recruiter": [results[3]],
+            "email_domain": [results[0]],
+            "pay": [results[1]],
             "registration_news": [],
         }
         offer = ExtractedOffer(
@@ -255,18 +336,54 @@ async def check_you_search_citation_mapping():
         assert [item.url for item in evidence] == [item["url"] for item in api_results]
         assert evidence[0].snippet.startswith("Infosys does not charge candidates")
         assert evidence[0].source_type == "official"
-        assert set(evidence[0].query_types) == {"official", "fraud_notice"}
+        assert set(evidence[0].query_types) == {"official", "fraud_notice", "email_domain"}
+        assert evidence[3].source_type == "unknown"
+        assert evidence[3].query_types == ["recruiter"]
 
         findings, _, _ = build_findings(offer, evidence)
         findings_by_id = {item["claim_id"]: item for item in findings}
         assert "e1" in findings_by_id["company"]["evidence_ids"]
-        assert findings_by_id["recruiter"]["evidence_ids"] == ["e1"]
+        assert findings_by_id["recruiter"]["evidence_ids"] == ["e4"]
         assert findings_by_id["email_or_domain"]["evidence_ids"] == ["e1"]
         assert findings_by_id["role"]["evidence_ids"] == ["e2"]
         assert findings_by_id["pay"]["evidence_ids"] == ["e2"]
         assert findings_by_id["fee_asked"]["status"] == "CONTRADICTED"
         assert findings_by_id["fee_asked"]["evidence_ids"] == ["e1"]
         assert findings_by_id["payment_channel"]["evidence_ids"] == ["e3"]
+        scoped_report = validate_output(
+            {
+                "headline": "Review this offer",
+                "summary": "Some details could not be confirmed.",
+                "claims": [
+                    {"claim_id": "recruiter", "status": "SUPPORTED", "text": "wrong", "reason": "Wrong source.", "evidence_ids": ["e1"]},
+                ],
+                "cant_verify": [],
+                "do_this": [],
+                "ask_them": [],
+            },
+            evidence,
+            findings,
+            "UNVERIFIED",
+        )
+        recruiter_report = next(item for item in scoped_report["claims"] if item["claim_id"] == "recruiter")
+        assert recruiter_report["evidence_ids"] == ["e4"]
+
+        deduped = process_evidence(
+            {
+                "official": [
+                    api_results[0],
+                    {**api_results[0], "url": api_results[0]["url"] + "?utm_source=test"},
+                ],
+                "role": [
+                    {**api_results[0], "url": api_results[0]["url"] + "?utm_campaign=roles"},
+                    {"url": "https://www.linkedin.com/jobs/view/123", "title": "Data Analyst"},
+                ],
+            },
+            offer,
+        )
+        assert len(deduped) == 2
+        assert deduped[0].query_types == ["official", "role"]
+        assert deduped[1].source_type == "job_board"
         assert process_evidence({}, offer) == []
 
         async with httpx.AsyncClient(
@@ -328,7 +445,7 @@ async def check_image_upload_sse_flow():
         assert text == extracted_text
         return offer, False
 
-    async def fake_investigate(company, role, website_url, company_domain, progress):
+    async def fake_investigate(company, role, website_url, company_domain, progress, **kwargs):
         await progress({
             "type": "step",
             "id": "search_official",
