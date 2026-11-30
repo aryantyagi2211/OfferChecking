@@ -3,7 +3,11 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>OfferCheck</title>
+    <title>OfferCheck — Verify the offer, not just the company</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
@@ -11,12 +15,15 @@
       <div class="brand-group">
         <button class="brand" id="brandButton">
           <svg class="brand-mark" aria-hidden="true" focusable="false" viewBox="0 0 32 36" fill="none">
-            <path d="M16 1.5 29 6v10.1c0 8.3-5.3 14.3-13 18.4C8.3 30.4 3 24.4 3 16.1V6l13-4.5Z" fill="#2563EB"/>
+            <path d="M16 1.5 29 6v10.1c0 8.3-5.3 14.3-13 18.4C8.3 30.4 3 24.4 3 16.1V6l13-4.5Z" fill="#1D4ED8"/>
             <path d="m9.7 17.1 4.1 4.1 8.8-9" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="brand-name">Offer<span>Check</span></span>
         </button>
-        <span class="live-pill">Live You.com citations</span>
+        <span class="live-pill">
+          <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
+          Live You.com citations
+        </span>
       </div>
       <nav class="page-nav" aria-label="Main navigation">
         <button class="page-tab active" id="homeTab" type="button" data-view="home" aria-controls="homeView" aria-current="page">Home</button>
@@ -52,7 +59,12 @@
           <div class="hero-copy">
             <span class="eyebrow"><span aria-hidden="true">✦</span> Verify the offer, not just the company</span>
             <h1>A company can be real.<br>Its <span class="hero-highlight">job offer</span> can still be fake.</h1>
-            <p>Paste an offer. We check it against live sources and show proof.</p>
+            <p>Paste an offer. We check domain signatures, recruiter credentials, and deposit demands against live You.com cited sources and show forensic proof.</p>
+            <div class="hero-badges">
+              <span class="hero-badge"><span class="hero-badge-dot"></span>You.com Real-time Corpus</span>
+              <span class="hero-badge"><span class="hero-badge-icon">🔒</span>SPF / DKIM Forensic Audit</span>
+              <span class="hero-badge"><span class="hero-badge-icon">🛡</span>Anti-Impersonation Scanner</span>
+            </div>
           </div>
           <div class="hero-visual" aria-hidden="true">
             <svg viewBox="0 0 420 300" role="presentation">
@@ -82,14 +94,22 @@
 
         <div class="input-card">
           <div class="input-panel-head">
-            <label class="field-label" for="offerText">
-              <svg aria-hidden="true" focusable="false" viewBox="0 0 20 20" fill="none">
-                <path d="M5 2.8h6.5L16 7.3v9.9H5V2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-                <path d="M11 3v4.5h4.5M7.5 10h6M7.5 13h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              </svg>
-              Offer Text
-            </label>
-            <span class="input-mode">OFFER INTAKE <b>01</b></span>
+            <div class="input-panel-title-group">
+              <div class="input-panel-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path d="M5 2.8h6.5L16 7.3v9.9H5V2.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                  <path d="M11 3v4.5h4.5M7.5 10h6M7.5 13h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div>
+                <label class="field-label" for="offerText">Offer Text</label>
+                <p class="input-panel-sub">Instant parsing of salary, fees, domains &amp; recruiter claims.</p>
+              </div>
+            </div>
+            <div class="input-panel-badges">
+              <span class="input-mode">OFFER INTAKE <b>01</b></span>
+              <span class="ssl-badge">SSL ENCRYPTED</span>
+            </div>
           </div>
           <div class="textarea-frame">
             <div class="file-attachment hidden" id="fileAttachment" role="status" aria-live="polite">
@@ -152,7 +172,7 @@
                 <span id="gmailButtonLabel">Connect Gmail</span>
               </button>
             </div>
-            <button class="primary-button" id="checkButton">Check this offer</button>
+            <button class="primary-button" id="checkButton">Check offer</button>
           </div>
         </div>
 
@@ -189,7 +209,20 @@
         </p>
         <p class="error-note hidden" id="errorNote" role="alert"></p>
         <p class="capture-status hidden" id="captureStatus" role="status" aria-live="polite"></p>
-        <p class="privacy-note">We never say safe. We only say what we could confirm.</p>
+        <div class="trust-motto-card">
+          <div class="trust-motto-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 1 20.5 4v7.5c0 5.5-3.5 9.5-8.5 11.5-5-2-8.5-6-8.5-11.5V4L12 1Z" fill="currentColor" opacity=".15"/>
+              <path d="M12 1 20.5 4v7.5c0 5.5-3.5 9.5-8.5 11.5-5-2-8.5-6-8.5-11.5V4L12 1Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="m8.5 12.5 2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="trust-motto-text">
+            <strong>"We never say safe. We only say what we could confirm."</strong>
+            <span>Forensic analysis cross-references live You.com results, SPF/DKIM signals, and scam pattern data.</span>
+          </div>
+          <span class="trust-motto-badge"><span class="live-dot-inline"></span>Zero false-positive target</span>
+        </div>
       </section>
 
       <section class="report-view hidden" id="reportView" aria-label="Offer report">

@@ -210,18 +210,18 @@ function highlightOffer(text, claims) {
 
 function verdictName(level) {
   if (level === "HIGH_RISK") return "HIGH RISK";
-  if (level === "NO_RED_FLAGS_FOUND") return "NO RED FLAGS FOUND";
-  return "COULD NOT VERIFY";
+  if (level === "NO_RED_FLAGS_FOUND") return "EVIDENCE FOUND";
+  return "UNVERIFIED";
 }
 
 function renderVerdict(report) {
   const card = document.getElementById("verdictCard");
   const sourceCount = Array.isArray(report.sources) ? report.sources.length : 0;
-  const stateClass = report.verdict_level === "UNVERIFIED"
-    ? "unverified"
+  const stateClass = report.verdict_level === "HIGH_RISK"
+    ? "high-risk"
     : report.verdict_level === "NO_RED_FLAGS_FOUND"
       ? "no-red-flags"
-      : "";
+      : "unverified";
   card.className = `verdict-card ${stateClass}`;
   card.innerHTML = `
     <div>
@@ -373,7 +373,7 @@ async function showReport(file = attachedFile) {
 function setAnalysisRunning(running) {
   analysisRunning = running;
   document.getElementById("checkButton").disabled = running;
-  document.getElementById("checkButton").textContent = running ? "Checking..." : "Check this offer";
+  document.getElementById("checkButton").textContent = running ? "Checking..." : "Check offer";
   document.getElementById("removeAttachment").disabled = running;
 }
 
