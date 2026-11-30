@@ -256,10 +256,22 @@ class FakeGoogleClient:
             assert params["maxResults"] == "25"
             assert "freelance" in params["q"]
             assert '"offer letter"' in params["q"]
+            assert '"internship offer"' in params["q"]
+            assert '"job offer"' in params["q"]
+            assert '"pleased to offer"' in params["q"]
+            assert '"selected for"' in params["q"]
+            assert '"appointment letter"' in params["q"]
+            assert '"joining date"' in params["q"]
             assert "CTC" in params["q"]
             assert "-unsubscribe" in params["q"]
-            assert "-newsletter" in params["q"]
-            assert "-digest" in params["q"]
+            assert "-from:unstop.news" in params["q"]
+            assert "-from:linkedin.com" in params["q"]
+            assert "-from:internshala.com" in params["q"]
+            assert "-from:naukri.com" in params["q"]
+            assert '-"recommended opportunities"' in params["q"]
+            assert '-"view all internships"' in params["q"]
+            assert '-"view all competitions"' in params["q"]
+            assert '-"register here"' in params["q"]
             assert "-category:promotions" in params["q"]
             assert "-category:social" in params["q"]
             if self.candidate_mode == "empty":
@@ -426,11 +438,27 @@ async def run_gmail_oauth_checks():
         "GOOGLE_CLIENT_SECRET": "test-client-secret",
         "GOOGLE_REDIRECT_URI": gmail_oauth.DEFAULT_REDIRECT_URI,
     }
+    classifier_batches = []
+
+    async def fake_batch_classifier(messages):
+        classifier_batches.append([message["id"] for message in messages])
+        return {
+            message["id"]: {
+                "classification": "DIRECT_OFFER",
+                "filter_badge": "Direct Offer",
+                "filter_reason": "Personal job or internship offer details found.",
+            }
+            for message in messages
+        }
+
     gmail_oauth.sessions.clear()
     transport = httpx.ASGITransport(app=app_module.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         with patch.dict(os.environ, test_config):
-            with patch.object(gmail_oauth.httpx, "AsyncClient", FakeGoogleClient):
+            with (
+                patch.object(gmail_oauth.httpx, "AsyncClient", FakeGoogleClient),
+                patch.object(gmail_oauth, "classify_gmail_candidates", fake_batch_classifier),
+            ):
                 start = await client.get("/auth/google/start")
                 assert start.status_code == 302
                 authorization = urlparse(start.headers["location"])
@@ -484,10 +512,11 @@ async def run_gmail_oauth_checks():
                 messages = await client.get("/api/gmail/messages")
                 assert messages.status_code == 200
                 found_messages = messages.json()["messages"]
-                assert len(found_messages) == 10
+                assert len(found_messages) == 9
                 assert [message["id"] for message in found_messages] == [
-                    f"message-{number}" for number in range(1, 11)
+                    f"message-{number}" for number in range(1, 10)
                 ]
+                assert messages.json()["filtered_count"] == 1
                 message = found_messages[0]
                 assert message["sender"] == "Recruiter <jobs@example.org>"
                 assert message["subject"] == "Internship offer"
@@ -499,20 +528,26 @@ async def run_gmail_oauth_checks():
                     "From: Recruiter <jobs@example.org>\n\n"
                     "Role: Data Intern\nStipend: Rs 12,000"
                 )
+                assert message["classification"] == "DIRECT_OFFER"
+                assert message["filter_badge"] == "Direct Offer"
 
                 FakeGoogleClient.candidate_mode = "few"
                 few_messages = await client.get("/api/gmail/messages")
                 assert [item["id"] for item in few_messages.json()["messages"]] == ["message-1", "message-2"]
+                assert few_messages.json()["filtered_count"] == 1
                 FakeGoogleClient.candidate_mode = "empty"
                 empty_messages = await client.get("/api/gmail/messages")
-                assert empty_messages.json() == {"messages": []}
+                assert empty_messages.json() == {"messages": [], "filtered_count": 0}
                 FakeGoogleClient.candidate_mode = "paged"
 
                 session_id = next(iter(gmail_oauth.sessions))
                 gmail_oauth.sessions[session_id].expires_at = 0
                 refreshed = await client.get("/api/gmail/messages")
                 assert refreshed.status_code == 200
+                assert len(refreshed.json()["messages"]) == 9
                 assert gmail_oauth.sessions[session_id].access_token == "refreshed-access-token"
+                assert len(classifier_batches) == 4
+                assert all(len(batch) <= gmail_oauth.GMAIL_PAGE_SIZE for batch in classifier_batches)
                 assert (await client.get("/api/auth/me")).json()["user"]["id"] == "test-google-user"
                 metadata = {}
                 offer_text, header_flags = await gmail_oauth.load_gmail_offer_text(

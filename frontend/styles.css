@@ -343,6 +343,9 @@ button { cursor: pointer; }
 
 .email-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #ffffff; }
 .email-card > strong { display: block; color: #0b1c30; font-size: 13.5px; font-weight: 600; }
+.gmail-classification-badge { display: inline-flex; margin-bottom: 7px; padding: 4px 8px; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 10px; font-weight: 700; }
+.gmail-classification-badge.recruiter { background: #eff4ff; color: #1d4ed8; }
+.gmail-filter-note { margin: 5px 0 0; color: #64748b; font-size: 11px; line-height: 1.4; }
 .email-meta { margin-top: 4px; color: #747686; font-size: 11.5px; }
 .email-card p { margin: 8px 0 10px; color: #434655; font-size: 12.5px; line-height: 1.45; }
 

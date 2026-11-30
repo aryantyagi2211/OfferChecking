@@ -1693,6 +1693,14 @@ function renderGmailMessages(messages) {
   for (const message of messages) {
     const card = document.createElement("article");
     card.className = "email-card";
+    const badge = document.createElement("span");
+    badge.className = `gmail-classification-badge ${
+      message.classification === "RECRUITER_OUTREACH" ? "recruiter" : "direct"
+    }`;
+    badge.textContent = message.filter_badge || (
+      message.classification === "RECRUITER_OUTREACH" ? "Recruiter Thread" : "Direct Offer"
+    );
+    badge.title = message.filter_reason || "";
     const heading = document.createElement("strong");
     heading.textContent = message.subject || "(no subject)";
     const details = document.createElement("div");
@@ -1705,14 +1713,16 @@ function renderGmailMessages(messages) {
     useButton.type = "button";
     useButton.textContent = "Use this email";
     useButton.addEventListener("click", () => importGmailMessage(message));
-    card.append(heading, details, snippet, useButton);
+    card.append(badge, heading, details, snippet, useButton);
     messageList.append(card);
   }
 }
 
 async function loadGmailMessages() {
   const refreshButton = document.getElementById("gmailRefreshAction");
+  const filterNote = document.getElementById("gmailFilterNote");
   refreshButton.disabled = true;
+  filterNote.classList.add("hidden");
   setGmailStatus("Loading recent job-related emails...");
   try {
     const response = await fetch("/api/gmail/messages");
@@ -1727,13 +1737,20 @@ async function loadGmailMessages() {
     const data = await response.json();
     const messages = Array.isArray(data.messages) ? data.messages : [];
     renderGmailMessages(messages);
+    const filteredCount = Number.isInteger(data.filtered_count) ? data.filtered_count : 0;
+    if (filteredCount > 0) {
+      filterNote.textContent =
+        `${filteredCount} digest, promotional, or unrelated email${filteredCount === 1 ? "" : "s"} filtered out automatically.`;
+      filterNote.classList.remove("hidden");
+    }
     setGmailStatus(
       messages.length
-        ? `Gmail connected · ${messages.length} recent email${messages.length === 1 ? "" : "s"} found.`
+        ? `Gmail connected · ${messages.length} offer-related email${messages.length === 1 ? "" : "s"} found.`
         : "Gmail connected · no recent job-related emails found.",
       "success"
     );
   } catch (error) {
+    filterNote.classList.add("hidden");
     setGmailStatus(error.message || "Could not load Gmail messages. Please try again.", "error");
   } finally {
     refreshButton.disabled = false;

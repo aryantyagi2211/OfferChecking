@@ -21,6 +21,7 @@ from fastapi.responses import RedirectResponse
 
 if __package__:
     from .email_headers import email_header_flags
+    from .gmail_filter import classify_gmail_candidates, prefilter_gmail_candidate
     from .session_auth import (
         LEGACY_GMAIL_COOKIE,
         SESSION_COOKIE,
@@ -31,6 +32,7 @@ if __package__:
     )
 else:
     from email_headers import email_header_flags
+    from gmail_filter import classify_gmail_candidates, prefilter_gmail_candidate
     from session_auth import (
         LEGACY_GMAIL_COOKIE,
         SESSION_COOKIE,
@@ -82,9 +84,12 @@ EMAIL_FOOTER = re.compile(
     re.IGNORECASE,
 )
 GMAIL_SEARCH_QUERY = (
-    'newer_than:45d {"offer letter" "internship offer" appointment CTC stipend '
-    'compensation selected selection onboarding recruiter HR "hiring manager" '
-    'interview freelance contract} -unsubscribe -newsletter -digest -"job alert" '
+    'newer_than:45d {"offer letter" "internship offer" "job offer" '
+    '"pleased to offer" "selected for" "appointment letter" "joining date" '
+    'stipend CTC recruiter "hiring manager" interview role freelance contract} '
+    '-from:unstop.news -from:linkedin.com -from:internshala.com -from:naukri.com '
+    '-"recommended opportunities" -"view all internships" '
+    '-"view all competitions" -"register here" -unsubscribe '
     '-category:promotions -category:social'
 )
 JOB_CONTEXT = re.compile(
@@ -680,6 +685,17 @@ def _find_part_data(payload: dict[str, Any], mime_type: str) -> str | None:
     return None
 
 
+def _attachment_names(payload: dict[str, Any]) -> list[str]:
+    names = []
+    filename = payload.get("filename")
+    if isinstance(filename, str) and filename.strip():
+        names.append(filename.strip()[:120])
+    for part in payload.get("parts", []):
+        if isinstance(part, dict):
+            names.extend(_attachment_names(part))
+    return names[:10]
+
+
 class _HTMLToText(HTMLParser):
     BLOCK_TAGS = {
         "address", "article", "br", "div", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -839,9 +855,10 @@ def _header_map(headers: list[dict[str, Any]]) -> dict[str, str]:
     }
 
 
-def _email_message(message: dict[str, Any]) -> dict[str, str]:
+def _email_message(message: dict[str, Any]) -> dict[str, Any]:
     payload = message.get("payload", {})
     headers = payload.get("headers", [])
+    header_map = _header_map(headers)
     subject = _header_value(headers, "Subject") or "(no subject)"
     sender = _header_value(headers, "From")
     body = _plain_body(payload)
@@ -854,10 +871,23 @@ def _email_message(message: dict[str, Any]) -> dict[str, str]:
         "snippet": snippet,
         "body": body,
         "offer_text": _format_email_text(subject, sender, body or snippet),
+        "headers_summary": {
+            name: header_map[name][:300]
+            for name in (
+                "from",
+                "reply-to",
+                "list-unsubscribe",
+                "precedence",
+                "auto-submitted",
+                "list-id",
+            )
+            if header_map.get(name)
+        },
+        "attachment_names": _attachment_names(payload),
     }
 
 
-def is_job_related_email(message: dict[str, str]) -> bool:
+def is_job_related_email(message: dict[str, Any]) -> bool:
     text = " ".join(
         message.get(field, "")
         for field in ("subject", "snippet", "body")
@@ -915,32 +945,50 @@ async def gmail_messages(request: Request):
                 {"format": "full"},
             )
 
-    matches = []
-    page_token = None
-    while len(matches) < GMAIL_MAX_RESULTS:
-        params = {
+    listing = await _gmail_api_get(
+        session_id,
+        "messages",
+        {
             "q": GMAIL_SEARCH_QUERY,
             "maxResults": str(GMAIL_PAGE_SIZE),
+        },
+    )
+    candidates = listing.get("messages", [])
+    if not isinstance(candidates, list):
+        raise HTTPException(status_code=502, detail="Gmail returned an invalid message list.")
+
+    full_messages = await asyncio.gather(*(load_message(item) for item in candidates))
+    full_messages.sort(key=_internal_date, reverse=True)
+    filtered_count = 0
+    classifier_candidates = []
+    for full_message in full_messages:
+        message = _email_message(full_message)
+        eligible, _reason = prefilter_gmail_candidate(
+            message,
+            is_job_related_email(message),
+        )
+        if eligible:
+            classifier_candidates.append(message)
+        else:
+            filtered_count += 1
+
+    classifications = await classify_gmail_candidates(classifier_candidates)
+    matches = []
+    for message in classifier_candidates:
+        classification = classifications.get(message["id"], {})
+        if classification.get("classification") not in {"DIRECT_OFFER", "RECRUITER_OUTREACH"}:
+            filtered_count += 1
+            continue
+        visible_message = {
+            key: value
+            for key, value in message.items()
+            if key not in {"headers_summary", "attachment_names"}
         }
-        if page_token:
-            params["pageToken"] = page_token
-        listing = await _gmail_api_get(session_id, "messages", params)
-        candidates = listing.get("messages", [])
-        if not isinstance(candidates, list):
-            raise HTTPException(status_code=502, detail="Gmail returned an invalid message list.")
-        if candidates:
-            full_messages = await asyncio.gather(*(load_message(item) for item in candidates))
-            full_messages.sort(key=_internal_date, reverse=True)
-            for full_message in full_messages:
-                message = _email_message(full_message)
-                if is_job_related_email(message):
-                    matches.append(message)
-                    if len(matches) == GMAIL_MAX_RESULTS:
-                        break
-        page_token = listing.get("nextPageToken")
-        if not page_token:
+        visible_message.update(classification)
+        matches.append(visible_message)
+        if len(matches) == GMAIL_MAX_RESULTS:
             break
-    return {"messages": matches}
+    return {"messages": matches, "filtered_count": filtered_count}
 
 
 @router.post("/api/gmail/disconnect")
