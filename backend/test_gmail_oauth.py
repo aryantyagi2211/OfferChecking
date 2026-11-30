@@ -12,6 +12,7 @@ import httpx
 from starlette.responses import Response
 
 import app as app_module
+import gmail_filter
 import gmail_oauth
 from models import ExtractedOffer
 
@@ -279,7 +280,14 @@ class FakeGoogleClient:
             if self.candidate_mode == "few":
                 return httpx.Response(
                     200,
-                    json={"messages": [{"id": "message-1"}, {"id": "message-noise"}, {"id": "message-2"}]},
+                    json={
+                        "messages": [
+                            {"id": "message-1"},
+                            {"id": "message-weekly-digest"},
+                            {"id": "message-noise"},
+                            {"id": "message-2"},
+                        ],
+                    },
                     request=request,
                 )
             if params.get("pageToken"):
@@ -293,6 +301,7 @@ class FakeGoogleClient:
                 json={
                     "messages": [
                         *({"id": f"message-{number}"} for number in range(1, 10)),
+                        {"id": "message-weekly-digest"},
                         {"id": "message-noise"},
                     ],
                     "nextPageToken": "page-2",
@@ -318,6 +327,18 @@ class FakeGoogleClient:
                 {"name": "Date", "value": "Sat, 21 Nov 2026 10:00:00 +0000"},
             ]
             internal_date = "1799999999000"
+        elif message_id == "message-weekly-digest":
+            subject = "Weekly internship opportunities"
+            body_text = (
+                "This week: several internships for students. "
+                "Review the available positions."
+            )
+            headers = [
+                {"name": "From", "value": "Weekly Updates <weekly@example.org>"},
+                {"name": "Subject", "value": subject},
+                {"name": "Date", "value": "Sat, 21 Nov 2026 10:00:00 +0000"},
+            ]
+            internal_date = "1800000001000"
         else:
             subject = f"Data internship offer {message_id}"
             body_text = f"Role: Data Intern {message_id}; Stipend Rs 12,000."
@@ -332,7 +353,11 @@ class FakeGoogleClient:
             json={
                 "id": message_id,
                 "internalDate": internal_date,
-                "snippet": "An internship offer" if message_id != "message-noise" else "Store sale",
+                "snippet": (
+                    "Student internships this week"
+                    if message_id == "message-weekly-digest"
+                    else "An internship offer" if message_id != "message-noise" else "Store sale"
+                ),
                 "payload": {
                     "mimeType": "multipart/alternative",
                     "headers": headers,
@@ -444,9 +469,21 @@ async def run_gmail_oauth_checks():
         classifier_batches.append([message["id"] for message in messages])
         return {
             message["id"]: {
-                "classification": "DIRECT_OFFER",
-                "filter_badge": "Direct Offer",
-                "filter_reason": "Personal job or internship offer details found.",
+                "classification": (
+                    "NOISE_DIGEST"
+                    if message["id"] == "message-weekly-digest"
+                    else "DIRECT_OFFER"
+                ),
+                "filter_badge": (
+                    "Filtered"
+                    if message["id"] == "message-weekly-digest"
+                    else "Direct Offer"
+                ),
+                "filter_reason": (
+                    "Classified as a bulk digest or promotion."
+                    if message["id"] == "message-weekly-digest"
+                    else "Personal job or internship offer details found."
+                ),
             }
             for message in messages
         }
@@ -516,7 +553,10 @@ async def run_gmail_oauth_checks():
                 assert [message["id"] for message in found_messages] == [
                     f"message-{number}" for number in range(1, 10)
                 ]
-                assert messages.json()["filtered_count"] == 1
+                assert messages.json()["filtered_count"] == 2
+                assert "message-weekly-digest" in classifier_batches[-1]
+                assert "message-noise" not in classifier_batches[-1]
+                print("PASS: /api/gmail/messages excludes pre-filtered and AI-classified noise")
                 message = found_messages[0]
                 assert message["sender"] == "Recruiter <jobs@example.org>"
                 assert message["subject"] == "Internship offer"
@@ -534,7 +574,7 @@ async def run_gmail_oauth_checks():
                 FakeGoogleClient.candidate_mode = "few"
                 few_messages = await client.get("/api/gmail/messages")
                 assert [item["id"] for item in few_messages.json()["messages"]] == ["message-1", "message-2"]
-                assert few_messages.json()["filtered_count"] == 1
+                assert few_messages.json()["filtered_count"] == 2
                 FakeGoogleClient.candidate_mode = "empty"
                 empty_messages = await client.get("/api/gmail/messages")
                 assert empty_messages.json() == {"messages": [], "filtered_count": 0}
@@ -548,7 +588,31 @@ async def run_gmail_oauth_checks():
                 assert gmail_oauth.sessions[session_id].access_token == "refreshed-access-token"
                 assert len(classifier_batches) == 4
                 assert all(len(batch) <= gmail_oauth.GMAIL_PAGE_SIZE for batch in classifier_batches)
+                assert classifier_batches[0].count("message-weekly-digest") == 1
                 assert (await client.get("/api/auth/me")).json()["user"]["id"] == "test-google-user"
+                no_llm_keys = {
+                    "GMAIL_CLASSIFY_MODEL": "fast-test-model",
+                    "GROQ_API_KEY": "",
+                    "GEMINI_API_KEY": "",
+                    "GEMINI_ANALYZE_API_KEY": "",
+                    "ANALYZE_API_KEY": "",
+                }
+                with (
+                    patch.dict(os.environ, no_llm_keys),
+                    patch.object(
+                        gmail_oauth,
+                        "classify_gmail_candidates",
+                        gmail_filter.classify_gmail_candidates,
+                    ),
+                ):
+                    fallback_response = await client.get("/api/gmail/messages")
+                assert fallback_response.status_code == 200
+                assert len(fallback_response.json()["messages"]) == 9
+                assert fallback_response.json()["filtered_count"] == 2
+                assert "message-weekly-digest" not in {
+                    item["id"] for item in fallback_response.json()["messages"]
+                }
+                print("PASS: /api/gmail/messages stays 200 and filters noise without LLM keys")
                 metadata = {}
                 offer_text, header_flags = await gmail_oauth.load_gmail_offer_text(
                     session_id,

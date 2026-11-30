@@ -19,9 +19,21 @@ CLASSIFICATIONS = {"DIRECT_OFFER", "RECRUITER_OUTREACH", "NOISE_DIGEST"}
 DIRECT_OFFER_PATTERN = re.compile(
     r"\b(?:offer\s+letter|job\s+offer|internship\s+offer|pleased\s+to\s+offer|"
     r"we\s+are\s+offering\s+you|appointment\s+letter|joining\s+date|"
-    r"selected\s+for\s+(?:(?:the|our|your|an?)\s+)?(?:role|position|job|internship)|"
-    r"congratulations.{0,80}\bselected\b)\b",
+    r"selected\s+for\s+(?:(?:the|our|your|an?)\s+)?(?:role|position|job|internship))\b",
     re.IGNORECASE | re.DOTALL,
+)
+PERSONAL_DIRECT_OFFER_PATTERN = re.compile(
+    r"\b(?:we\s+(?:are|'re)\s+(?:pleased|delighted)\s+to\s+offer\s+you|"
+    r"i\s+am\s+(?:pleased|delighted)\s+to\s+offer\s+you|"
+    r"we\s+are\s+offering\s+you|your\s+(?:offer|appointment|joining)\s+letter|"
+    r"you\s+(?:have\s+been|are|'re)\s+selected\s+for|"
+    r"congratulations.{0,80}\byou\b.{0,40}\bselected\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+COMPENSATION_PATTERN = re.compile(
+    r"\b(?:stipend|ctc|salary|compensation|joining\s+date)\b|"
+    r"\b(?:rs\.?|inr)\s*[\d,]+|₹",
+    re.IGNORECASE,
 )
 OFFER_ATTACHMENT_PATTERN = re.compile(
     r"(?:offer|appointment|joining|employment)[\w .-]*\.(?:pdf|docx?)$",
@@ -76,7 +88,22 @@ def has_strong_direct_offer_signal(message: dict[str, Any]) -> bool:
         isinstance(name, str) and OFFER_ATTACHMENT_PATTERN.search(name.strip())
         for name in attachment_names
     )
-    return bool(DIRECT_OFFER_PATTERN.search(text) or has_offer_attachment)
+    if has_offer_attachment:
+        return True
+    bulk_reasons = _bulk_reasons(message)
+    content_bulk_reasons = [
+        reason
+        for reason in bulk_reasons
+        if reason not in {"mailing list header", "bulk precedence header"}
+    ]
+    if PERSONAL_DIRECT_OFFER_PATTERN.search(text) and not content_bulk_reasons:
+        return True
+    return bool(
+        DIRECT_OFFER_PATTERN.search(text)
+        and ROLE_SPECIFIC_PATTERN.search(text)
+        and COMPENSATION_PATTERN.search(text)
+        and not bulk_reasons
+    )
 
 
 def is_specific_recruiter_outreach(message: dict[str, Any]) -> bool:
@@ -244,11 +271,15 @@ async def classify_gmail_candidates(
         )
         return fallback
 
-    rows = result.get("classifications", []) if isinstance(result, dict) else []
+    rows = result.get("classifications") if isinstance(result, dict) else None
     if not isinstance(rows, list):
+        logger.warning(
+            "Gmail batch classifier returned a malformed response; using deterministic filtering."
+        )
         return fallback
     messages_by_id = {str(message.get("id", "")): message for message in messages}
     allowed_ids = set(messages_by_id)
+    classified_ids = set()
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -263,4 +294,11 @@ async def classify_gmail_candidates(
             continue
         matching_message = messages_by_id[message_id]
         fallback[message_id] = _classification_result(matching_message, classification)
+        classified_ids.add(message_id)
+    missing_ids = allowed_ids - classified_ids
+    if missing_ids:
+        logger.warning(
+            "Gmail batch classifier omitted %d email classification(s); using deterministic filtering for them.",
+            len(missing_ids),
+        )
     return fallback
