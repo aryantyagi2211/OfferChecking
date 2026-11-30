@@ -61,7 +61,9 @@ function updateAuthUi(data = {}) {
   googleLoginConfigured = data.configured === true;
   const loginButton = document.getElementById("googleLoginButton");
   const userBadge = document.getElementById("authUserBadge");
+  const avatar = document.getElementById("authUserAvatar");
   const picture = document.getElementById("authUserPicture");
+  const initials = document.getElementById("authUserInitials");
   const authStatus = document.getElementById("authStatus");
   loginButton.classList.toggle("hidden", Boolean(currentAuthUser));
   loginButton.disabled = !googleLoginConfigured;
@@ -73,21 +75,24 @@ function updateAuthUi(data = {}) {
   });
   userBadge.classList.toggle("hidden", !currentAuthUser);
   if (currentAuthUser) {
-    document.getElementById("authUserName").textContent =
-      currentAuthUser.name || currentAuthUser.email || "Signed in";
-    document.getElementById("authUserEmail").textContent = currentAuthUser.email || "";
+    const accountLabel = currentAuthUser.name || currentAuthUser.email || "Signed in";
+    initials.textContent = accountLabel.trim().charAt(0).toUpperCase();
+    avatar.setAttribute("aria-label", accountLabel);
     try {
       const pictureUrl = new URL(currentAuthUser.picture || "");
       if (pictureUrl.protocol === "https:") {
         picture.src = pictureUrl.href;
+        initials.classList.add("hidden");
         picture.classList.remove("hidden");
       } else {
         picture.removeAttribute("src");
         picture.classList.add("hidden");
+        initials.classList.remove("hidden");
       }
     } catch {
       picture.removeAttribute("src");
       picture.classList.add("hidden");
+      initials.classList.remove("hidden");
     }
   }
   document.getElementById("profileGooglePrompt").classList.toggle("hidden", Boolean(currentAuthUser));

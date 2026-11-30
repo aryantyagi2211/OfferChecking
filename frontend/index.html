@@ -144,10 +144,9 @@
                 <span>Continue with Google</span>
               </button>
               <div class="auth-user-badge hidden flex items-center gap-2" id="authUserBadge">
-                <img class="auth-user-avatar hidden w-8 h-8 rounded-full object-cover ring-1 ring-outline-variant/60" id="authUserPicture" alt="">
-                <span class="auth-user-details hidden sm:flex flex-col text-left">
-                  <strong class="font-label-md text-label-md text-on-surface font-semibold leading-tight max-w-[120px] truncate" id="authUserName"></strong>
-                  <small class="font-label-sm text-label-sm text-on-surface-variant truncate max-w-[140px] leading-tight" id="authUserEmail"></small>
+                <span class="auth-user-avatar" id="authUserAvatar" role="img" aria-label="Signed-in account">
+                  <img class="hidden" id="authUserPicture" alt="">
+                  <span id="authUserInitials" aria-hidden="true"></span>
                 </span>
                 <button class="auth-signout text-on-surface-variant hover:text-error text-label-sm font-label-sm px-2 py-1 rounded transition-colors ml-1" id="signOutButton" type="button">Sign out</button>
               </div>
