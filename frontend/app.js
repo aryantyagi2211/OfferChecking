@@ -140,7 +140,10 @@ function updateAuthUi(data = {}) {
       initials.classList.remove("hidden");
     }
   }
-  document.getElementById("profileGooglePrompt").classList.toggle("hidden", Boolean(currentAuthUser));
+  const profileGooglePrompt = document.getElementById("profileGooglePrompt");
+  if (profileGooglePrompt) {
+    profileGooglePrompt.classList.toggle("hidden", Boolean(currentAuthUser));
+  }
   document.getElementById("savedGooglePrompt").classList.toggle("hidden", Boolean(currentAuthUser));
   authStatus.textContent = authReturnMessage;
   authStatus.classList.toggle("hidden", !authReturnMessage);
