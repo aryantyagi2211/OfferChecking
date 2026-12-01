@@ -1402,7 +1402,7 @@ async function persistReport(report) {
   };
   const reports = readLocalReports().filter(item => item.id !== record.id);
   const localSaved = writeLocalReports([record, ...reports]);
-  status.textContent = localSaved ? "Report saved in this browser." : "";
+  status.textContent = "";
   try {
     const response = await fetch(`/api/reports/${encodeURIComponent(record.id)}`, {
       method: "PUT",
@@ -1411,10 +1411,10 @@ async function persistReport(report) {
     });
     if (!response.ok) throw new Error(`Report storage returned HTTP ${response.status}`);
     const result = await response.json();
-    if (result.stored) {
-      status.textContent = "Report saved in this browser and your configured database.";
-    } else if (result.storage_mode === "local_json") {
-      status.textContent = "Report saved in this browser and local server storage.";
+    if (result.stored || result.storage_mode === "local_json") {
+      status.textContent = "";
+    } else if (localSaved) {
+      status.textContent = "Saved in this browser only; server sync is unavailable.";
     } else if (!localSaved) {
       status.textContent = "Report could not be saved. Check browser storage and server configuration.";
     }
