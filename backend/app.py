@@ -265,6 +265,8 @@ def read_saved_report(report_id: str, request: Request):
 
 @app.put("/api/reports/{report_id}")
 def save_report_payload(report_id: str, payload: ReportSaveRequest, request: Request):
+    if payload.saved and not request.state.authenticated_user:
+        raise HTTPException(status_code=401, detail="Sign in to save reports.")
     if payload.report is None:
         raise HTTPException(status_code=422, detail="A full report payload is required.")
     if not STABLE_SESSION_SECRET:
@@ -294,6 +296,8 @@ def save_report_payload(report_id: str, payload: ReportSaveRequest, request: Req
 
 @app.post("/api/reports/{report_id}/save")
 def toggle_saved_report(report_id: str, payload: ReportSaveRequest, request: Request):
+    if not request.state.authenticated_user:
+        raise HTTPException(status_code=401, detail="Sign in to save reports.")
     if not STABLE_SESSION_SECRET:
         return {
             "id": report_id,
@@ -319,15 +323,6 @@ def toggle_saved_report(report_id: str, payload: ReportSaveRequest, request: Req
         )
     except RuntimeError as error:
         raise _storage_error(error) from error
-    if record is not None:
-        try:
-            record = user_storage.set_report_saved(
-                request.state.user_id,
-                report_id,
-                payload.saved,
-            )
-        except RuntimeError as error:
-            raise _storage_error(error) from error
     if record is None:
         raise HTTPException(status_code=404, detail="Saved report was not found.")
     return {

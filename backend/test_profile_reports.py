@@ -235,22 +235,27 @@ async def check_profile_and_report_api():
                     f"/api/reports/{report_id}/save",
                     json={"saved": True},
                 )
-                assert toggled.status_code == 200 and toggled.json()["saved"] is True
+                assert toggled.status_code == 401
                 saved_detail = (await client.get(f"/api/reports/{report_id}")).json()
-                assert saved_detail["saved_at"]
+                assert saved_detail["saved"] is False
                 saved_list = await client.get("/api/reports?saved_only=true")
-                assert [item["id"] for item in saved_list.json()["reports"]] == [report_id]
+                assert saved_list.json()["reports"] == []
 
                 unsaved = await client.post(
                     f"/api/reports/{report_id}/save",
                     json={"saved": False},
                 )
-                assert unsaved.status_code == 200 and unsaved.json()["saved"] is False
+                assert unsaved.status_code == 401
                 assert (await client.get("/api/reports?saved_only=true")).json()["reports"] == []
 
-                await client.put(
+                unauthenticated_saved_put = await client.put(
                     "/api/reports/report-test-2",
                     json={"report": full_report, "saved": True},
+                )
+                assert unauthenticated_saved_put.status_code == 401
+                await client.put(
+                    "/api/reports/report-test-2",
+                    json={"report": full_report, "saved": False},
                 )
                 cleared = await client.delete("/api/reports")
                 assert cleared.status_code == 200 and cleared.json()["deleted"] == 2
@@ -262,6 +267,7 @@ async def check_profile_and_report_api():
 
 async def check_account_scoped_remote_sync():
     remote_data = {}
+    saved_update_calls = []
 
     def authenticated_user(request):
         user_id = request.cookies.get("test_google_user")
@@ -293,6 +299,7 @@ async def check_account_scoped_remote_sync():
         return remote_data.get(user_id, {}).get("reports", {}).get(report_id)
 
     def set_report_saved(user_id, report_id, saved):
+        saved_update_calls.append((user_id, report_id, saved))
         record = get_report(user_id, report_id)
         if record:
             record["saved"] = saved
@@ -349,9 +356,10 @@ async def check_account_scoped_remote_sync():
             )
             saved = await first_browser.post(
                 "/api/reports/report-remote/save",
-                json={"saved": True},
+                json={"saved": True, "report": full_report},
             )
             assert saved.status_code == 200 and saved.json()["stored"] is True
+            assert saved_update_calls == []
 
             synced_profile = (await second_browser.get("/api/profile")).json()
             synced_reports = (await second_browser.get("/api/reports")).json()

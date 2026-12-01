@@ -13,6 +13,7 @@ const historyTab = document.getElementById("historyTab");
 const savedTab = document.getElementById("savedTab");
 const modalBackdrop = document.getElementById("modalBackdrop");
 const howModalBackdrop = document.getElementById("howModalBackdrop");
+const saveLoginBackdrop = document.getElementById("saveLoginBackdrop");
 const howButton = document.getElementById("howButton");
 const sourcesDrawer = document.getElementById("sourcesDrawer");
 const overlay = document.getElementById("overlay");
@@ -29,7 +30,9 @@ let gmailReturnMessage = "";
 let currentGmailMessageId = null;
 let currentAuthUser = null;
 let googleLoginConfigured = false;
+let authStateReady = false;
 let authReturnMessage = "";
+let savePromptReturnFocus = null;
 const PROFILE_STORAGE_KEY = "offercheck-profile-v1";
 const REPORTS_STORAGE_KEY = "offercheck-reports-v1";
 const PROFILE_ENTRY_CONFIG = {
@@ -100,6 +103,7 @@ function localStorageKey(key) {
 }
 
 function updateAuthUi(data = {}) {
+  authStateReady = true;
   currentAuthUser = data.authenticated && data.user && typeof data.user.id === "string"
     ? data.user
     : null;
@@ -118,6 +122,10 @@ function updateAuthUi(data = {}) {
   document.querySelectorAll(".google-prompt-button").forEach(button => {
     button.disabled = !googleLoginConfigured;
   });
+  const saveLoginButton = document.getElementById("confirmSaveLoginPrompt");
+  const saveLoginUnavailable = document.getElementById("saveLoginUnavailable");
+  saveLoginButton.disabled = !googleLoginConfigured;
+  saveLoginUnavailable.classList.toggle("hidden", googleLoginConfigured);
   userBadge.classList.toggle("hidden", !currentAuthUser);
   if (currentAuthUser) {
     const accountLabel = currentAuthUser.name || currentAuthUser.email || "Signed in";
@@ -166,6 +174,20 @@ async function refreshAuthState() {
 
 function loginWithGoogle() {
   window.location.assign("/auth/google/start?mode=login");
+}
+
+function openSaveLoginPrompt() {
+  savePromptReturnFocus = document.activeElement;
+  saveLoginBackdrop.classList.remove("hidden");
+  document.getElementById("confirmSaveLoginPrompt").focus();
+}
+
+function closeSaveLoginPrompt() {
+  if (saveLoginBackdrop.classList.contains("hidden")) return;
+  saveLoginBackdrop.classList.add("hidden");
+  if (savePromptReturnFocus instanceof HTMLElement && savePromptReturnFocus.isConnected) {
+    savePromptReturnFocus.focus();
+  }
 }
 
 async function signOutGoogle() {
@@ -1259,7 +1281,7 @@ async function loadReportLists(savedOnly = false) {
     save.className = "secondary-button";
     save.type = "button";
     save.textContent = record.saved ? "Unsave" : "Save";
-    save.addEventListener("click", () => toggleReportSaved(record));
+    save.addEventListener("click", () => toggleReportSaved(record, save));
     const remove = document.createElement("button");
     remove.className = "text-button";
     remove.type = "button";
@@ -1296,13 +1318,32 @@ async function loadHistoricalReport(reportId) {
   setActiveView("report");
 }
 
-async function toggleReportSaved(record) {
+async function toggleReportSaved(record, button = null) {
+  if (!authStateReady) await refreshAuthState();
+  if (!currentAuthUser) {
+    openSaveLoginPrompt();
+    return;
+  }
+
   const reports = readLocalReports();
   const local = reports.find(item => item.id === record.id);
-  const saved = !(local ? local.saved : record.saved);
+  const previousSaved = Boolean(local ? local.saved : record.saved);
+  const saved = !previousSaved;
   if (local) local.saved = saved;
   else reports.unshift({ ...record, saved });
   writeLocalReports(reports);
+  const currentButton = currentReportId === record.id
+    ? document.getElementById("toggleSaveCurrentReport")
+    : null;
+  const updateButton = (target, value) => {
+    if (target) target.textContent = value ? "Unsave report" : "Save report";
+  };
+  if (button) button.textContent = saved ? "Unsave" : "Save";
+  updateButton(currentButton, saved);
+
+  const status = document.getElementById("reportStorageStatus");
+  status.textContent = "";
+  let loginRequired = false;
   try {
     const response = await fetch(`/api/reports/${encodeURIComponent(record.id)}/save`, {
       method: "POST",
@@ -1315,16 +1356,38 @@ async function toggleReportSaved(record) {
         created_at: record.created_at
       })
     });
-    if (!response.ok && response.status !== 404) {
+    if (response.status === 401) {
+      loginRequired = true;
+      await refreshAuthState();
+      openSaveLoginPrompt();
+      throw new Error("Sign-in is required to save reports.");
+    }
+    if (!response.ok) {
       throw new Error(`Could not update saved report (HTTP ${response.status})`);
     }
+    const result = await response.json();
+    if (!result.stored) {
+      throw new Error("Account report storage is unavailable.");
+    }
   } catch (error) {
-    console.warn("Saved status updated in this browser; server sync is unavailable.", error);
+    if (local) local.saved = previousSaved;
+    else reports.shift();
+    writeLocalReports(reports);
+    if (button) button.textContent = previousSaved ? "Unsave" : "Save";
+    updateButton(currentButton, previousSaved);
+    if (!loginRequired) {
+      const message = error.message === "Account report storage is unavailable."
+        ? "Account storage is unavailable. Please try again later."
+        : "Could not update saved status. Please try again.";
+      status.textContent = message;
+      const authStatus = document.getElementById("authStatus");
+      authStatus.textContent = message;
+      authStatus.classList.remove("hidden");
+    }
+    console.warn("Could not update saved report.", error);
+    return;
   }
-  if (currentReportId === record.id) {
-    document.getElementById("toggleSaveCurrentReport").textContent = saved ? "Unsave report" : "Save report";
-  }
-  await loadReportLists(savedTab.classList.contains("active"));
+  void loadReportLists(savedTab.classList.contains("active"));
 }
 
 async function saveCurrentReport() {
@@ -1334,7 +1397,7 @@ async function saveCurrentReport() {
     saved: isReportSaved(currentReportId),
     created_at: currentReport.created_at,
     report: currentReport
-  });
+  }, document.getElementById("toggleSaveCurrentReport"));
 }
 
 async function deleteReport(reportId) {
@@ -1641,8 +1704,17 @@ document.getElementById("closeHowModal").addEventListener("click", closeHowModal
 howModalBackdrop.addEventListener("click", event => {
   if (event.target === howModalBackdrop) closeHowModal();
 });
+document.getElementById("closeSaveLoginPrompt").addEventListener("click", closeSaveLoginPrompt);
+document.getElementById("cancelSaveLoginPrompt").addEventListener("click", closeSaveLoginPrompt);
+document.getElementById("confirmSaveLoginPrompt").addEventListener("click", loginWithGoogle);
+saveLoginBackdrop.addEventListener("click", event => {
+  if (event.target === saveLoginBackdrop) closeSaveLoginPrompt();
+});
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") closeHowModal();
+  if (event.key === "Escape") {
+    closeHowModal();
+    closeSaveLoginPrompt();
+  }
 });
 document.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => selectTab(tab.dataset.tab)));
 
