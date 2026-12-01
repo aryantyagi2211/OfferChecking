@@ -1335,11 +1335,23 @@ async function toggleReportSaved(record, button = null) {
   const currentButton = currentReportId === record.id
     ? document.getElementById("toggleSaveCurrentReport")
     : null;
+  const savedViewActive = savedTab.classList.contains("active");
+  const savedCard = button ? button.closest(".report-history-card") : null;
   const updateButton = (target, value) => {
     if (target) target.textContent = value ? "Unsave report" : "Save report";
   };
   if (button) button.textContent = saved ? "Unsave" : "Save";
   updateButton(currentButton, saved);
+  if (savedViewActive && previousSaved && !saved && savedCard) {
+    savedCard.remove();
+    const savedList = document.getElementById("savedList");
+    if (!savedList.querySelector(".report-history-card")) {
+      const empty = document.createElement("p");
+      empty.className = "empty-report-list";
+      empty.textContent = "No saved reports yet.";
+      savedList.append(empty);
+    }
+  }
 
   const status = document.getElementById("reportStorageStatus");
   status.textContent = "";
@@ -1350,7 +1362,7 @@ async function toggleReportSaved(record, button = null) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         saved,
-        report: (local || record).report && (local || record).report.sources
+        report: saved && (local || record).report && (local || record).report.sources
           ? (local || record).report
           : null,
         created_at: record.created_at
@@ -1385,9 +1397,10 @@ async function toggleReportSaved(record, button = null) {
       authStatus.classList.remove("hidden");
     }
     console.warn("Could not update saved report.", error);
+    void loadReportLists(savedViewActive);
     return;
   }
-  void loadReportLists(savedTab.classList.contains("active"));
+  if (!savedViewActive) void loadReportLists(false);
 }
 
 async function saveCurrentReport() {

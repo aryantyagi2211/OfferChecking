@@ -314,7 +314,7 @@ def toggle_saved_report(report_id: str, payload: ReportSaveRequest, request: Req
                 payload.saved,
                 payload.created_at,
             )
-            if payload.report is not None
+            if payload.saved and payload.report is not None
             else user_storage.set_report_saved(
                 request.state.user_id,
                 report_id,
