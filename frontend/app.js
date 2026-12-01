@@ -1068,6 +1068,7 @@ function profileTags(kind) {
 
 function renderProfileTags(kind, values) {
   const container = document.getElementById(kind === "roles" ? "profileRolesTags" : "profileSkillsTags");
+  const wrapper = container.closest("[data-tag-input]");
   container.replaceChildren();
   for (const value of values) {
     const tag = document.createElement("span");
@@ -1084,6 +1085,7 @@ function renderProfileTags(kind, values) {
     tag.append(label, remove);
     container.append(tag);
   }
+  wrapper.classList.toggle("has-tags", values.length > 0);
 }
 
 function addProfileTag(kind, rawValue) {
@@ -1171,15 +1173,7 @@ async function saveProfileSection(section) {
     if (!response.ok) throw new Error(`Profile storage returned HTTP ${response.status}`);
     const result = await response.json();
     currentProfile = result.profile || updatedProfile;
-    if (result.stored) {
-      status.textContent = "Profile saved to your configured database.";
-    } else if (result.storage_mode === "local_json") {
-      status.textContent = "Profile saved to this browser and local server storage.";
-    } else if (localProfileSaved) {
-      status.textContent = "Profile saved in this browser. Configure a database for server-side sync.";
-    } else {
-      status.textContent = "Profile saved to browser storage is unavailable; configure a database for persistence.";
-    }
+    status.textContent = "";
     renderProfileDisplay(currentProfile);
     renderProfileAvatar();
     setProfileEditMode(section, false);
