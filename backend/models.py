@@ -34,6 +34,7 @@ class Evidence(BaseModel):
     source_type: Literal["official", "job_board", "news", "forum", "unknown"]
     retrieved_at: str
     domain: str
+    official_domain_verified: bool = False
     query_types: list[
         Literal[
             "official",

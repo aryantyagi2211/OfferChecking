@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
@@ -8,6 +9,7 @@ import httpx
 
 SEARCH_URL = "https://ydc-index.io/v1/search"
 ProgressCallback = Callable[[dict], Awaitable[None]]
+logger = logging.getLogger(__name__)
 
 
 async def search_one(client: httpx.AsyncClient, query: str) -> list[dict]:
@@ -140,7 +142,31 @@ async def investigate(
         return key, results
 
     async with httpx.AsyncClient(timeout=30) as client:
-        results = await asyncio.gather(
-            *(run_search(key, query, client) for key, query in queries.items())
+        keys = list(queries)
+        outcomes = await asyncio.gather(
+            *(run_search(key, queries[key], client) for key in keys),
+            return_exceptions=True,
         )
-    return dict(results)
+    results = {}
+    for key, outcome in zip(keys, outcomes):
+        if isinstance(outcome, BaseException):
+            if not isinstance(outcome, Exception):
+                raise outcome
+            logger.warning(
+                "You.com search %s failed (%s); leaving related claims unverified.",
+                key,
+                type(outcome).__name__,
+            )
+            if progress:
+                await progress({
+                    "type": "step",
+                    "id": f"search_{key}",
+                    "label": f"Could not complete: {labels[key]}",
+                    "status": "error",
+                    "query": queries[key],
+                })
+            results[key] = []
+            continue
+        result_key, result_items = outcome
+        results[result_key] = result_items
+    return results

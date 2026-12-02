@@ -21,7 +21,11 @@ from fastapi.responses import RedirectResponse
 
 if __package__:
     from .email_headers import email_header_flags
-    from .gmail_filter import classify_gmail_candidates, prefilter_gmail_candidate
+    from .gmail_filter import (
+        classify_gmail_candidates,
+        deterministic_gmail_classification,
+        prefilter_gmail_candidate,
+    )
     from .session_auth import (
         LEGACY_GMAIL_COOKIE,
         SESSION_COOKIE,
@@ -32,7 +36,11 @@ if __package__:
     )
 else:
     from email_headers import email_header_flags
-    from gmail_filter import classify_gmail_candidates, prefilter_gmail_candidate
+    from gmail_filter import (
+        classify_gmail_candidates,
+        deterministic_gmail_classification,
+        prefilter_gmail_candidate,
+    )
     from session_auth import (
         LEGACY_GMAIL_COOKIE,
         SESSION_COOKIE,
@@ -945,32 +953,54 @@ async def gmail_messages(request: Request):
                 {"format": "full"},
             )
 
-    listing = await _gmail_api_get(
-        session_id,
-        "messages",
-        {
+    filtered_count = 0
+    classifier_candidates: list[dict[str, Any]] = []
+    seen_message_ids: set[str] = set()
+    seen_page_tokens: set[str] = set()
+    page_token: str | None = None
+    while True:
+        params = {
             "q": GMAIL_SEARCH_QUERY,
             "maxResults": str(GMAIL_PAGE_SIZE),
-        },
-    )
-    candidates = listing.get("messages", [])
-    if not isinstance(candidates, list):
-        raise HTTPException(status_code=502, detail="Gmail returned an invalid message list.")
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        listing = await _gmail_api_get(session_id, "messages", params)
+        candidates = listing.get("messages", [])
+        if not isinstance(candidates, list):
+            raise HTTPException(status_code=502, detail="Gmail returned an invalid message list.")
 
-    full_messages = await asyncio.gather(*(load_message(item) for item in candidates))
-    full_messages.sort(key=_internal_date, reverse=True)
-    filtered_count = 0
-    classifier_candidates = []
-    for full_message in full_messages:
-        message = _email_message(full_message)
-        eligible, _reason = prefilter_gmail_candidate(
-            message,
-            is_job_related_email(message),
+        full_messages = await asyncio.gather(*(load_message(item) for item in candidates))
+        full_messages.sort(key=_internal_date, reverse=True)
+        for full_message in full_messages:
+            message = _email_message(full_message)
+            if message["id"] in seen_message_ids:
+                continue
+            seen_message_ids.add(message["id"])
+            eligible, _reason = prefilter_gmail_candidate(
+                message,
+                is_job_related_email(message),
+            )
+            if eligible:
+                classifier_candidates.append(message)
+            else:
+                filtered_count += 1
+
+        likely_offer_count = sum(
+            deterministic_gmail_classification(message) != "NOISE_DIGEST"
+            for message in classifier_candidates
         )
-        if eligible:
-            classifier_candidates.append(message)
-        else:
-            filtered_count += 1
+        if likely_offer_count >= GMAIL_MAX_RESULTS:
+            break
+        next_page_token = listing.get("nextPageToken")
+        if next_page_token is None:
+            break
+        if not isinstance(next_page_token, str) or not next_page_token:
+            raise HTTPException(status_code=502, detail="Gmail returned an invalid page reference.")
+        if next_page_token in seen_page_tokens:
+            raise HTTPException(status_code=502, detail="Gmail returned a repeated page reference.")
+        seen_page_tokens.add(next_page_token)
+        page_token = next_page_token
 
     classifications = await classify_gmail_candidates(classifier_candidates)
     matches = []

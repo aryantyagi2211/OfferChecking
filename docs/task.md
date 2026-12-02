@@ -265,6 +265,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [x] Saving reports requires Google sign-in; guest clicks prompt for login and Save/Unsave labels update immediately
 - [x] Report Save/Unsave works for HIGH_RISK, UNVERIFIED, and NO_RED_FLAGS_FOUND; History includes all three verdicts
 - [x] Unsave removes a report from Saved immediately and persists the unsaved state
+- [x] Audit follow-up: corroborate official domains, recover cleanly from SSE/search failures, paginate Gmail, and bound public analysis jobs and input
 
 ---
 
@@ -346,6 +347,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [report-copy-cleanup 2026-12-01] Removed the report-page subtitle and hid successful save confirmations; storage failure/local-only warnings remain visible.
 - [profile-readonly-edit 2026-11-30] Made both profile cards read-only by default, added independent pencil edit modes with cancel/save, and verified display state, edit isolation, cancel, saving, and mobile stacking in browser.
 - [report-state-fixes 2026-12-02] Fixed unsave persistence for report payload requests, made Saved cards disappear immediately, and verified all verdict save controls plus History/Saved views with backend and browser regression tests.
+- [audit-fixes 2026-12-02] Required independent domain corroboration, added SSE error handling and partial search results, paginated Gmail, aligned image types, and added bounded analysis input/rate/job limits; targeted backend and frontend checks passed.
 
 ---
 

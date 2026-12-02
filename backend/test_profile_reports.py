@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 from unittest.mock import patch
 
 import httpx
@@ -482,10 +483,95 @@ async def check_analysis_includes_relevance():
     }
 
 
+async def check_analysis_limits_and_job_expiry():
+    original_jobs = dict(app_module.jobs)
+    original_requests = app_module.analysis_requests.copy()
+    app_module.jobs.clear()
+    app_module.analysis_requests.clear()
+    transport = httpx.ASGITransport(app=app_module.app)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as client:
+            oversized_text = await client.post(
+                "/analyze",
+                data={"text": "x" * (app_module.MAX_OFFER_TEXT_CHARS + 1)},
+            )
+            assert oversized_text.status_code == 413
+            oversized_body = await client.post(
+                "/analyze",
+                data={"text": "A job offer."},
+                headers={"content-length": str(app_module.MAX_ANALYZE_REQUEST_BYTES + 1)},
+            )
+            assert oversized_body.status_code == 413
+            oversized_profile = await client.post(
+                "/analyze",
+                data={
+                    "text": "A genuine job offer for review.",
+                    "profile_json": "x" * (app_module.MAX_PROFILE_JSON_CHARS + 1),
+                },
+            )
+            assert oversized_profile.status_code == 413
+            oversized_hint = await client.post(
+                "/analyze",
+                data={
+                    "text": "A genuine job offer for review.",
+                    "company": "x" * (app_module.MAX_HINT_FIELD_CHARS + 1),
+                },
+            )
+            assert oversized_hint.status_code == 413
+
+            app_module.analysis_requests.clear()
+            with patch.object(app_module, "ANALYSIS_RATE_MAX_REQUESTS", 1):
+                first = await client.post(
+                    "/analyze",
+                    data={
+                        "text": "A genuine job offer for review.",
+                        "profile_json": "{}",
+                    },
+                )
+                second = await client.post(
+                    "/analyze",
+                    data={
+                        "text": "Another genuine job offer for review.",
+                        "profile_json": "{}",
+                    },
+                )
+            assert first.status_code == 202
+            assert second.status_code == 429
+            assert int(second.headers["retry-after"]) > 0
+
+            expired_job_id = "expired-job-test"
+            app_module.jobs[expired_job_id] = {
+                "created_at": time.monotonic() - app_module.ANALYSIS_JOB_TTL_SECONDS - 1
+            }
+            app_module._evict_expired_analysis_jobs()
+            assert expired_job_id not in app_module.jobs
+
+            app_module.analysis_requests.clear()
+            with patch.object(app_module, "MAX_PENDING_ANALYSIS_JOBS", 0):
+                busy = await client.post(
+                    "/analyze",
+                    data={
+                        "text": "A genuine job offer for review.",
+                        "profile_json": "{}",
+                    },
+                )
+            assert busy.status_code == 503
+            assert busy.headers["retry-after"] == "30"
+    finally:
+        app_module.jobs.clear()
+        app_module.jobs.update(original_jobs)
+        app_module.analysis_requests.clear()
+        app_module.analysis_requests.update(original_requests)
+
+
 if __name__ == "__main__":
     check_profile_relevance()
     check_dynamic_report_advice()
     asyncio.run(check_profile_and_report_api())
     asyncio.run(check_account_scoped_remote_sync())
     asyncio.run(check_analysis_includes_relevance())
+    asyncio.run(check_analysis_limits_and_job_expiry())
     print("profile_reports: scoring, profile persistence, report history, saving, and deletion passed")

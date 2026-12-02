@@ -123,6 +123,7 @@ Add credentials to the local `.env` file; never commit it. **Only `YOU_API_KEY` 
 For Gmail, enable the Gmail API in Google Cloud, configure the OAuth consent screen, and add your account as a test user. Create a Web application OAuth client and register the redirect URI above. The app requests only `gmail.readonly`.
 Google OAuth credentials can also be supplied as a `client_secret.json` in `backend/`, the repository root, or `/etc/secrets/`.
 On Vercel, configure a stable random `SESSION_SECRET` in project environment variables; do not rely on an auto-generated cold-start secret. Without database credentials, profiles and reports persist in the current browser only.
+Public `/analyze` requests are limited to 20,000 offer-text characters and 12 MB per request, with five requests per client address per 10 minutes and at most 16 pending jobs (15-minute TTL). The in-memory rate limit is per worker, so production deployments with multiple workers/serverless instances should also enable platform-level rate limiting.
 
 Run the app from the repository root:
 

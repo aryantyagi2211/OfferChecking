@@ -4,14 +4,16 @@ import email.policy
 import json
 import os
 import secrets
+import time
 import uuid
+from collections import OrderedDict, deque
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from pydantic import BaseModel, Field
@@ -87,6 +89,7 @@ app.include_router(gmail_router)
 FRONTEND_ROOT = PROJECT_ROOT / "frontend"
 PROFILE_COOKIE_SECURE = os.getenv("VERCEL", "").lower() == "1"
 STABLE_SESSION_SECRET = os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") != "1"
+MAX_ANALYZE_REQUEST_BYTES = 12 * 1024 * 1024
 
 
 class AnalyzeResponse(BaseModel):
@@ -135,6 +138,21 @@ class ReportSaveRequest(BaseModel):
 
 @app.middleware("http")
 async def identify_browser(request: Request, call_next):
+    if request.url.path == "/analyze":
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                request_bytes = int(content_length)
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "Invalid request content length."},
+                )
+            if request_bytes > MAX_ANALYZE_REQUEST_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Analysis request exceeds the 12 MB limit."},
+                )
     authenticated_user = authenticated_user_from_request(request)
     identity = user_storage.user_id_from_cookie(
         request.cookies.get(user_storage.IDENTITY_COOKIE)
@@ -158,7 +176,56 @@ async def identify_browser(request: Request, call_next):
     return response
 
 
+ANALYSIS_JOB_TTL_SECONDS = 15 * 60
+MAX_PENDING_ANALYSIS_JOBS = 16
+MAX_OFFER_TEXT_CHARS = 20_000
+MAX_PROFILE_JSON_CHARS = 32_000
+MAX_HINT_FIELD_CHARS = 300
+ANALYSIS_RATE_WINDOW_SECONDS = 10 * 60
+ANALYSIS_RATE_MAX_REQUESTS = 5
+MAX_RATE_LIMIT_CLIENTS = 10_000
+
 jobs: dict[str, dict] = {}
+analysis_requests: OrderedDict[str, deque[float]] = OrderedDict()
+
+
+def _client_rate_limit_key(request: Request) -> str:
+    client = request.client
+    return (client.host if client and client.host else "unknown")[:128]
+
+
+def _enforce_analysis_rate_limit(request: Request) -> str:
+    now = time.monotonic()
+    client_key = _client_rate_limit_key(request)
+    timestamps = analysis_requests.setdefault(client_key, deque())
+    while timestamps and now - timestamps[0] >= ANALYSIS_RATE_WINDOW_SECONDS:
+        timestamps.popleft()
+    if len(timestamps) >= ANALYSIS_RATE_MAX_REQUESTS:
+        retry_after = max(
+            1,
+            int(ANALYSIS_RATE_WINDOW_SECONDS - (now - timestamps[0]) + 0.999),
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many offer checks. Please wait before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    timestamps.append(now)
+    analysis_requests.move_to_end(client_key)
+    while len(analysis_requests) > MAX_RATE_LIMIT_CLIENTS:
+        analysis_requests.popitem(last=False)
+    return client_key
+
+
+def _evict_expired_analysis_jobs(now: float | None = None) -> None:
+    current_time = now if now is not None else time.monotonic()
+    for job_id, job in list(jobs.items()):
+        created_at = job.get("created_at")
+        if (
+            not isinstance(created_at, (int, float))
+            or current_time - created_at >= ANALYSIS_JOB_TTL_SECONDS
+        ):
+            jobs.pop(job_id, None)
 
 
 def _storage_error(error: RuntimeError) -> HTTPException:
@@ -426,13 +493,35 @@ async def analyze(
     profile_json: str = Form(default=""),
     file: UploadFile | None = File(default=None),
 ):
+    client_key = _enforce_analysis_rate_limit(request)
+    if len(text) > MAX_OFFER_TEXT_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Offer text must be {MAX_OFFER_TEXT_CHARS:,} characters or fewer.",
+        )
+    if len(profile_json) > MAX_PROFILE_JSON_CHARS:
+        raise HTTPException(status_code=413, detail="Profile data is too large.")
+    if any(
+        value is not None and len(value) > MAX_HINT_FIELD_CHARS
+        for value in (company, recruiter, role, url, domain)
+    ):
+        raise HTTPException(status_code=413, detail="Offer details are too long.")
+
+    _evict_expired_analysis_jobs()
+    if len(jobs) >= MAX_PENDING_ANALYSIS_JOBS:
+        raise HTTPException(
+            status_code=503,
+            detail="OfferCheck is busy. Please try again shortly.",
+            headers={"Retry-After": "30"},
+        )
+
     file_payload = None
     if file is not None:
         filename = file.filename or ""
         content_type = file.content_type or ""
         if not supported_upload(content_type, filename):
             raise HTTPException(status_code=415, detail="File must be PNG, JPEG, WebP, PDF or .eml")
-        data = await file.read()
+        data = await file.read(10 * 1024 * 1024 + 1)
         if len(data) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="File exceeds 10 MB")
         file_payload = {
@@ -465,8 +554,17 @@ async def analyze(
         except RuntimeError as error:
             raise _storage_error(error) from error
 
+    _evict_expired_analysis_jobs()
+    if len(jobs) >= MAX_PENDING_ANALYSIS_JOBS:
+        raise HTTPException(
+            status_code=503,
+            detail="OfferCheck is busy. Please try again shortly.",
+            headers={"Retry-After": "30"},
+        )
     job_id = uuid.uuid4().hex
     jobs[job_id] = {
+        "created_at": time.monotonic(),
+        "client_key": client_key,
         "text": text,
         "hints": {
             "company": company,
@@ -486,6 +584,7 @@ async def analyze(
 
 @app.get("/stream/{job_id}")
 async def stream(job_id: str):
+    _evict_expired_analysis_jobs()
     job = jobs.get(job_id)
     if job is None:
         async def unknown_job():
@@ -524,6 +623,11 @@ async def stream(job_id: str):
                 )
             if not offer_text.strip():
                 raise HTTPException(status_code=422, detail="Offer text is required")
+            if len(offer_text) > MAX_OFFER_TEXT_CHARS:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Extracted offer text must be {MAX_OFFER_TEXT_CHARS:,} characters or fewer.",
+                )
             offer, used_demo_fallback = await extract_offer(offer_text, job["hints"])
             yield encode({
                 "type": "step",

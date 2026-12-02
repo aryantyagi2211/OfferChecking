@@ -549,12 +549,14 @@ async def run_gmail_oauth_checks():
                 messages = await client.get("/api/gmail/messages")
                 assert messages.status_code == 200
                 found_messages = messages.json()["messages"]
-                assert len(found_messages) == 9
+                assert len(found_messages) == 10
                 assert [message["id"] for message in found_messages] == [
-                    f"message-{number}" for number in range(1, 10)
+                    f"message-{number}" for number in range(1, 11)
                 ]
                 assert messages.json()["filtered_count"] == 2
                 assert "message-weekly-digest" in classifier_batches[-1]
+                assert "message-10" in classifier_batches[-1]
+                assert "message-11" in classifier_batches[-1]
                 assert "message-noise" not in classifier_batches[-1]
                 print("PASS: /api/gmail/messages excludes pre-filtered and AI-classified noise")
                 message = found_messages[0]
@@ -584,7 +586,7 @@ async def run_gmail_oauth_checks():
                 gmail_oauth.sessions[session_id].expires_at = 0
                 refreshed = await client.get("/api/gmail/messages")
                 assert refreshed.status_code == 200
-                assert len(refreshed.json()["messages"]) == 9
+                assert len(refreshed.json()["messages"]) == 10
                 assert gmail_oauth.sessions[session_id].access_token == "refreshed-access-token"
                 assert len(classifier_batches) == 4
                 assert all(len(batch) <= gmail_oauth.GMAIL_PAGE_SIZE for batch in classifier_batches)
@@ -607,7 +609,7 @@ async def run_gmail_oauth_checks():
                 ):
                     fallback_response = await client.get("/api/gmail/messages")
                 assert fallback_response.status_code == 200
-                assert len(fallback_response.json()["messages"]) == 9
+                assert len(fallback_response.json()["messages"]) == 10
                 assert fallback_response.json()["filtered_count"] == 2
                 assert "message-weekly-digest" not in {
                     item["id"] for item in fallback_response.json()["messages"]

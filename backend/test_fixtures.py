@@ -2,11 +2,13 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 
 import app as app_module
 import extractor
+import investigator as investigator_module
 import llm as llm_module
 import report as report_module
 from evidence import process_evidence
@@ -34,6 +36,7 @@ evidence = [
         title="Northgate fraud alert",
         snippet="Northgate never asks candidates for money.",
         source_type="official",
+        official_domain_verified=True,
         retrieved_at="2026-11-21T10:42:00+05:30",
         domain="northgate.com",
     )
@@ -46,6 +49,7 @@ riverbend_evidence = [
         title="Riverbend careers",
         snippet="Riverbend lists the Data Intern role.",
         source_type="official",
+        official_domain_verified=True,
         retrieved_at="2026-11-21T10:42:00+05:30",
         domain="riverbend.example",
     )
@@ -110,6 +114,7 @@ official_email_evidence = Evidence(
     title="Northgate careers",
     snippet="Official recruiter emails use jobs@northgate.com.",
     source_type="official",
+    official_domain_verified=True,
     retrieved_at="2026-11-21T10:42:00+05:30",
     domain="northgate.com",
 )
@@ -129,6 +134,7 @@ named_recruiter_evidence = Evidence(
     title="Northgate recruiting team",
     snippet="Priya Sharma is a recruiter on the Northgate hiring team.",
     source_type="official",
+    official_domain_verified=True,
     retrieved_at="2026-11-21T10:42:00+05:30",
     domain="northgate.com",
 )
@@ -299,8 +305,13 @@ async def check_you_search_citation_mapping():
         },
         {
             "url": "https://profiles.example/recruiters/priya",
-            "title": "Priya recruiter profile",
-            "snippet": "Priya is listed as a recruiter for technology roles.",
+            "title": "Infosys recruiter profile",
+            "snippet": "Priya is listed as an Infosys recruiter; company website: infosys.com.",
+        },
+        {
+            "url": "https://businesswire.example/infosys",
+            "title": "Infosys company profile",
+            "snippet": "Infosys operates its corporate website at infosys.com.",
         },
     ]
 
@@ -321,7 +332,7 @@ async def check_you_search_citation_mapping():
             "recruiter": [results[3]],
             "email_domain": [results[0]],
             "pay": [results[1]],
-            "registration_news": [],
+            "registration_news": [results[4]],
         }
         offer = ExtractedOffer(
             company="Infosys",
@@ -336,9 +347,52 @@ async def check_you_search_citation_mapping():
         assert [item.url for item in evidence] == [item["url"] for item in api_results]
         assert evidence[0].snippet.startswith("Infosys does not charge candidates")
         assert evidence[0].source_type == "official"
+        assert evidence[0].official_domain_verified is True
         assert set(evidence[0].query_types) == {"official", "fraud_notice", "email_domain"}
         assert evidence[3].source_type == "unknown"
         assert evidence[3].query_types == ["recruiter"]
+
+        uncorroborated_offer = ExtractedOffer(
+            company="Infosys",
+            company_domain="fake-infosys.example",
+            role="Data Analyst",
+            fee_asked=False,
+        )
+        uncorroborated = process_evidence(
+            {
+                "official": [{
+                    "url": "https://fake-infosys.example/careers/data-analyst",
+                    "title": "Infosys Data Analyst careers",
+                    "snippet": "Infosys lists a Data Analyst role.",
+                }],
+            },
+            uncorroborated_offer,
+        )
+        assert uncorroborated[0].source_type == "unknown"
+        assert uncorroborated[0].official_domain_verified is False
+        _, _, uncorroborated_verdict = build_findings(
+            uncorroborated_offer,
+            uncorroborated,
+        )
+        assert uncorroborated_verdict == "UNVERIFIED"
+
+        unverified_official = Evidence(
+            id="e-unverified",
+            claim_id="",
+            url="https://fake-infosys.example/careers/data-analyst",
+            title="Infosys Data Analyst careers",
+            snippet="Infosys lists a Data Analyst role.",
+            source_type="official",
+            retrieved_at="2026-11-21T10:42:00+05:30",
+            domain="fake-infosys.example",
+        )
+        guarded_findings, _, guarded_verdict = build_findings(
+            uncorroborated_offer,
+            [unverified_official],
+        )
+        assert guarded_findings[0]["status"] == "UNVERIFIED"
+        assert guarded_findings[3]["status"] == "UNVERIFIED"
+        assert guarded_verdict == "UNVERIFIED"
 
         findings, _, _ = build_findings(offer, evidence)
         findings_by_id = {item["claim_id"]: item for item in findings}
@@ -407,6 +461,37 @@ async def check_you_search_citation_mapping():
 
 
 asyncio.run(check_you_search_citation_mapping())
+
+
+async def check_failed_search_isolated():
+    async def fake_search(client, query):
+        if "careers internships jobs" in query:
+            raise httpx.TimeoutException("simulated timeout")
+        return [{"url": "https://search.example/result", "title": "Example company"}]
+
+    progress_events = []
+
+    async def capture_progress(event):
+        progress_events.append(event)
+
+    with patch.object(investigator_module, "search_one", fake_search):
+        groups = await investigator_module.investigate(
+            "Example Company",
+            "Analyst",
+            company_domain="example.com",
+            progress=capture_progress,
+        )
+    assert groups["careers"] == []
+    assert groups["official"]
+    assert any(
+        event["id"] == "search_careers"
+        and event["status"] == "error"
+        for event in progress_events
+    )
+    print("search_failure_isolated: healthy searches retained; failed category left empty")
+
+
+asyncio.run(check_failed_search_isolated())
 
 
 async def check_image_upload_sse_flow():

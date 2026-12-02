@@ -86,7 +86,10 @@ def build_findings(
 ) -> tuple[list[dict], list[str], str]:
     findings: list[dict] = []
     flags: list[str] = []
-    official = [item for item in evidence if item.source_type == "official"]
+    official = [
+        item for item in evidence
+        if item.source_type == "official" and item.official_domain_verified
+    ]
     company_domain_url = offer.company_domain or offer.website_url or ""
     company_domain_url = company_domain_url if "://" in company_domain_url else f"//{company_domain_url}"
     company_domain = (urlparse(company_domain_url).hostname or "").lower().removeprefix("www.")

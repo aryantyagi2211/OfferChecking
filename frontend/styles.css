@@ -109,6 +109,7 @@ button { cursor: pointer; }
   background: #ffffff;
 }
 .step-icon.done { border-color: var(--confirmed); background: var(--confirmed); color: #fff; }
+.step-icon.error { border-color: var(--risk); background: #fef2f2; color: var(--risk); }
 .step-icon.running { border: 2px solid #bfdbfe; border-top-color: var(--accent); animation: spin .8s linear infinite; }
 .progress-step small { display: block; color: var(--muted); margin-top: 3px; line-height: 1.45; }
 .progress-track { height: 5px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }

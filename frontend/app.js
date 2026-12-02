@@ -702,23 +702,74 @@ function connectLiveSteps(jobId) {
     return;
   }
   const stream = new EventSource(`/stream/${encodeURIComponent(jobId)}`);
+  let reconnectTimer = null;
+  let finished = false;
+  const clearReconnectTimer = () => {
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  };
+  const failStream = message => {
+    if (finished) return;
+    finished = true;
+    clearReconnectTimer();
+    stream.close();
+    setAnalysisRunning(false);
+    if (showCachedDemoFallback(message)) return;
+    if (attachedFile) {
+      updateFileAttachmentStatus(message.includes("No job, internship, or freelance offer")
+        ? "No offer detected"
+        : "Could not finish · try again");
+    }
+    const errorNote = document.getElementById("errorNote");
+    errorNote.textContent = message;
+    errorNote.classList.remove("hidden");
+    investigatingView.classList.add("hidden");
+    reportAvailable = Boolean(currentReport);
+    setActiveView("home");
+  };
+  const malformedMessage = () => failStream(
+    "The live analysis response was incomplete. Your offer is still here—please try again."
+  );
+  stream.addEventListener("open", clearReconnectTimer);
   stream.addEventListener("message", event => {
-    const message = JSON.parse(event.data);
-    if (message.type === "error") {
-      stream.close();
-      setAnalysisRunning(false);
-      if (showCachedDemoFallback(message.message)) return;
-      if (attachedFile) {
-        updateFileAttachmentStatus(message.message.includes("No job, internship, or freelance offer")
-          ? "No offer detected"
-          : "Could not finish · try again");
+    clearReconnectTimer();
+    let message;
+    try {
+      message = JSON.parse(event.data);
+      if (!message || typeof message !== "object" || Array.isArray(message)) {
+        return malformedMessage();
       }
-      document.getElementById("errorNote").textContent = message.message;
-      document.getElementById("errorNote").classList.remove("hidden");
-      investigatingView.classList.add("hidden");
-      reportAvailable = Boolean(currentReport);
-      setActiveView("home");
-      return;
+      if (message.type === "error") {
+        if (typeof message.message !== "string" || !message.message) {
+          return malformedMessage();
+        }
+        return failStream(message.message);
+      }
+      if (!["step", "report"].includes(message.type)) return malformedMessage();
+      if (message.type === "step" && (
+        typeof message.id !== "string"
+        || !/^[a-z][a-z0-9_]{0,40}$/.test(message.id)
+        || typeof message.label !== "string"
+        || !["waiting", "running", "done", "error"].includes(message.status)
+        || (message.query !== undefined && typeof message.query !== "string")
+      )) {
+        return malformedMessage();
+      }
+      if (message.type === "report" && (
+        typeof message.headline !== "string"
+        || typeof message.summary !== "string"
+        || !["HIGH_RISK", "UNVERIFIED", "NO_RED_FLAGS_FOUND"].includes(message.verdict_level)
+        || !Array.isArray(message.claims)
+        || !Array.isArray(message.sources)
+        || !Array.isArray(message.cant_verify)
+        || !Array.isArray(message.do_this)
+        || !Array.isArray(message.ask_them)
+      )) {
+        return malformedMessage();
+      }
+    } catch (error) {
+      if (error instanceof SyntaxError) return malformedMessage();
+      return failStream("The analysis could not be displayed. Please try again.");
     }
     if (message.type === "step") {
       if (message.id === "reading" && attachedFile) {
@@ -739,9 +790,11 @@ function connectLiveSteps(jobId) {
         existing.querySelector("strong").textContent = message.label;
         const icon = existing.querySelector(".step-icon");
         icon.className = `step-icon ${message.status}`;
-        icon.textContent = message.status === "done" ? "✓" : "";
+        icon.textContent = message.status === "done" ? "✓" : message.status === "error" ? "!" : "";
         existing.querySelector(".step-detail").textContent =
-          message.query ? `Searched: "${message.query}"` : message.label;
+          message.status !== "error" && message.query
+            ? `Searched: "${message.query}"`
+            : message.label;
       }
       const completed = document.querySelectorAll(".progress-step[data-status='done']").length;
       const total = document.querySelectorAll(".progress-step").length;
@@ -749,8 +802,28 @@ function connectLiveSteps(jobId) {
         `${Math.max(5, Math.round((completed / Math.max(total, 1)) * 100))}%`;
     }
     if (message.type === "report") {
+      finished = true;
+      clearReconnectTimer();
       stream.close();
-      renderLiveReport(message);
+      try {
+        renderLiveReport(message);
+      } catch (error) {
+        console.error("Could not render the analysis report.", error);
+        finished = false;
+        failStream("The report could not be displayed. Your offer is still here—please try again.");
+      }
+    }
+  });
+  stream.addEventListener("error", () => {
+    if (finished) return;
+    if (stream.readyState === EventSource.CLOSED) {
+      failStream("The analysis connection closed unexpectedly. Your offer is still here—please try again.");
+      return;
+    }
+    if (!reconnectTimer) {
+      reconnectTimer = setTimeout(() => {
+        failStream("The analysis connection was lost. Your offer is still here—please try again.");
+      }, 15000);
     }
   });
 }
@@ -1939,7 +2012,7 @@ function processFile(file) {
     document.getElementById("errorNote").classList.remove("hidden");
     return;
   }
-  const allowed = file.type.startsWith("image/")
+  const allowed = ["image/png", "image/jpeg", "image/webp"].includes(file.type)
     || file.type === "application/pdf"
     || file.type === "message/rfc822"
     || file.name.toLowerCase().endsWith(".eml");
