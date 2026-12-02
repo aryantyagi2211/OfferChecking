@@ -134,12 +134,12 @@ def source_type(
         for domain in ("news.google.com", "timesofindia.com", "hindustantimes.com")
     ):
         return "news"
+    if any(_host_matches(host, domain) for domain in JOB_BOARD_DOMAINS):
+        return "job_board"
     verified_domains = corroborated_domains or set()
     for expected in verified_domains:
         if _host_matches(host, expected):
             return "official"
-    if any(_host_matches(host, domain) for domain in JOB_BOARD_DOMAINS):
-        return "job_board"
     return "unknown"
 
 

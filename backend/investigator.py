@@ -12,6 +12,13 @@ ProgressCallback = Callable[[dict], Awaitable[None]]
 logger = logging.getLogger(__name__)
 
 
+def _quoted_term(value: str | None, limit: int = 120) -> str:
+    if not value:
+        return ""
+    cleaned = " ".join(value.replace('"', " ").split())[:limit]
+    return f'"{cleaned}"' if cleaned else ""
+
+
 async def search_one(client: httpx.AsyncClient, query: str) -> list[dict]:
     api_key = os.getenv("YOU_API_KEY")
     if not api_key:
@@ -50,8 +57,12 @@ def build_queries(
     fee_asked: bool | None = None,
     urgency: str | None = None,
     payment_channel: str | None = None,
+    fee_amount: str | None = None,
 ) -> dict[str, str]:
     company_name = company or "unknown company"
+    company_term = _quoted_term(company) or company_name
+    role_term = _quoted_term(role)
+    role_query_term = role_term or "job"
     domain_source = company_domain or website_url
     domain_url = (
         domain_source
@@ -60,27 +71,40 @@ def build_queries(
     )
     domain_host = urlparse(domain_url).hostname if domain_source else None
     site = f"site:{domain_host}" if domain_host else ""
-    url = website_url or ""
     queries = {
-        "official": f"{company_name} official website {url} {site}".strip(),
-        "careers": f"{company_name} careers internships jobs {site}".strip(),
-        "registration_news": f"{company_name} company registration business news",
+        "official": f"{company_term} official website {site}".strip(),
+        "careers": f"{company_term} careers internships jobs {site}".strip(),
+        "registration_news": f"{company_term} company registration business news",
     }
     if role:
-        queries["role"] = f'{company_name} "{role}" job opening careers {site}'.strip()
+        queries["role"] = f"{company_term} {role_term} job opening careers {site}".strip()
     if recruiter:
-        queries["recruiter"] = f'"{recruiter}" "{company_name}" recruiter hiring role'
+        queries["recruiter"] = (
+            f'{_quoted_term(recruiter)} {company_term} recruiter hiring {role_term} role'
+        ).strip()
     if email_domain:
-        queries["email_domain"] = f'"{email_domain}" "{company_name}" recruiter official email'
+        queries["email_domain"] = (
+            f'{_quoted_term(email_domain)} {company_term} recruiter official email'
+        ).strip()
     if pay:
-        queries["pay"] = f'"{company_name}" "{role or "job"}" "{pay}" salary stipend'
-    if fee_asked is True or urgency or payment_channel:
+        queries["pay"] = (
+            f"{company_term} {role_query_term} "
+            f'{_quoted_term(pay)} salary stipend'
+        ).strip()
+    if fee_asked is True or fee_amount or urgency or payment_channel:
+        risk_terms = " ".join(filter(None, (
+            "recruitment fee" if fee_asked is True or fee_amount else "",
+            _quoted_term(fee_amount),
+            _quoted_term(payment_channel),
+            _quoted_term(urgency),
+        )))
         queries["fraud_notice"] = (
-            f"{company_name} official recruitment fraud notice candidate fee {site}"
+            f"{company_term} official recruitment fraud notice candidate {risk_terms} {site}"
         ).strip()
         queries["scam_reports"] = (
-            f'"{company_name}" "{role or "job"}" recruitment fee scam urgency complaints'
-        )
+            f"{company_term} {role_query_term} {risk_terms} "
+            "recruitment fee scam urgency complaints"
+        ).strip()
     return queries
 
 
@@ -96,6 +120,7 @@ async def investigate(
     fee_asked: bool | None = None,
     urgency: str | None = None,
     payment_channel: str | None = None,
+    fee_amount: str | None = None,
 ) -> dict[str, list[dict]]:
     queries = build_queries(
         company,
@@ -108,6 +133,7 @@ async def investigate(
         fee_asked,
         urgency,
         payment_channel,
+        fee_amount,
     )
     labels = {
         "official": "Finding the company's official site",

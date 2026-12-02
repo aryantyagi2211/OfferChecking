@@ -11,7 +11,7 @@ import extractor
 import investigator as investigator_module
 import llm as llm_module
 import report as report_module
-from evidence import process_evidence
+from evidence import process_evidence, source_type
 from investigator import SEARCH_URL, build_queries, search_one
 from models import Evidence, ExtractedOffer
 from report import validate_output
@@ -193,12 +193,23 @@ targeted_queries = build_queries(
     recruiter="Rohit Sharma",
     email_domain="gmail.com",
     pay="Rs 45,000/month",
+    fee_amount="Rs 1,999",
     fee_asked=True,
+    payment_channel="UPI",
+    urgency="pay today",
 )
 assert {"role", "recruiter", "email_domain", "pay", "fraud_notice", "scam_reports"} <= set(targeted_queries)
 assert "site:northgate.example" in targeted_queries["role"]
 assert "Rohit Sharma" in targeted_queries["recruiter"]
 assert "gmail.com" in targeted_queries["email_domain"]
+assert "Rs 1,999" in targeted_queries["fraud_notice"]
+assert "UPI" in targeted_queries["scam_reports"]
+assert "pay today" in targeted_queries["scam_reports"]
+assert source_type(
+    "https://www.linkedin.com/company/northgate",
+    "linkedin.com",
+    {"linkedin.com"},
+) == "job_board"
 
 
 async def check_demo_extraction_fallbacks():
@@ -270,6 +281,12 @@ async def check_rule_based_report_fallback():
         assert cached_report["used_rule_based_report"]
         assert cached_report["verdict_level"] == "HIGH_RISK"
         assert cached_report["sources"][0]["url"] == evidence[0].url
+        cited_ids = {
+            evidence_id
+            for claim in cached_report["claims"]
+            for evidence_id in claim["evidence_ids"]
+        }
+        assert {source["id"] for source in cached_report["sources"]} == cited_ids
     finally:
         report_module.gemini_json = original_gemini_json
         report_module.logger.disabled = old_logger_disabled
@@ -306,7 +323,7 @@ async def check_you_search_citation_mapping():
         {
             "url": "https://profiles.example/recruiters/priya",
             "title": "Infosys recruiter profile",
-            "snippet": "Priya is listed as an Infosys recruiter; company website: infosys.com.",
+            "snippet": "Priya Sharma is listed as an Infosys recruiter; company website: infosys.com.",
         },
         {
             "url": "https://businesswire.example/infosys",
@@ -336,6 +353,7 @@ async def check_you_search_citation_mapping():
         }
         offer = ExtractedOffer(
             company="Infosys",
+            recruiter="Priya Sharma",
             company_domain="infosys.com",
             role="Data Analyst",
             email_domain="gmail.com",
@@ -400,10 +418,32 @@ async def check_you_search_citation_mapping():
         assert findings_by_id["recruiter"]["evidence_ids"] == ["e4"]
         assert findings_by_id["email_or_domain"]["evidence_ids"] == ["e1"]
         assert findings_by_id["role"]["evidence_ids"] == ["e2"]
-        assert findings_by_id["pay"]["evidence_ids"] == ["e2"]
+        assert findings_by_id["pay"]["evidence_ids"] == []
         assert findings_by_id["fee_asked"]["status"] == "CONTRADICTED"
         assert findings_by_id["fee_asked"]["evidence_ids"] == ["e1"]
-        assert findings_by_id["payment_channel"]["evidence_ids"] == ["e3"]
+        assert findings_by_id["payment_channel"]["evidence_ids"] == []
+
+        unrelated_result = Evidence(
+            id="unrelated",
+            claim_id="",
+            url="https://careers.example/roles",
+            title="Infosys Data Engineer roles",
+            snippet="Infosys is hiring a Data Engineer. Rs 80,000 monthly.",
+            source_type="job_board",
+            retrieved_at="2026-11-21T10:42:00+05:30",
+            domain="careers.example",
+            query_types=["role", "careers", "pay", "fraud_notice"],
+        )
+        unrelated_findings, _, _ = build_findings(
+            offer,
+            [unrelated_result],
+            "Data Analyst role with Rs 45,000 stipend; fee Rs 1,999 via UPI.",
+        )
+        unrelated_by_id = {item["claim_id"]: item for item in unrelated_findings}
+        assert unrelated_by_id["role"]["evidence_ids"] == []
+        assert unrelated_by_id["pay"]["evidence_ids"] == []
+        assert unrelated_by_id["fee_asked"]["evidence_ids"] == []
+        assert unrelated_by_id["payment_channel"]["evidence_ids"] == []
         scoped_report = validate_output(
             {
                 "headline": "Review this offer",

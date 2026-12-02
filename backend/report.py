@@ -28,7 +28,11 @@ def _short(value: object, max_words: int = 3) -> str:
     return " ".join(words[:max_words])
 
 
-def red_flag_details(flags: list[str], offer: ExtractedOffer) -> list[str]:
+def red_flag_details(
+    flags: list[str],
+    offer: ExtractedOffer,
+    findings: list[dict] | None = None,
+) -> list[str]:
     details = []
     fee_amount = _short(offer.fee_amount, 3)
     email_domain = _short(offer.email_domain, 2)
@@ -44,7 +48,19 @@ def red_flag_details(flags: list[str], offer: ExtractedOffer) -> list[str]:
         ),
         "high_pressure_urgency": "High-pressure deadline wording found in the offer",
         "sensitive_info_requested": "Offer requests sensitive account or payment details",
+        "suspicious_link": "A shortened or deceptive link appears in the offer",
     }
+    if "suspicious_link" in flags:
+        link_finding = next(
+            (
+                finding for finding in findings or []
+                if finding.get("claim_id") == "suspicious_link"
+            ),
+            {},
+        )
+        link_host = str(link_finding.get("text", "")).removeprefix("Link domain: ")
+        if link_host and link_host != link_finding.get("text"):
+            labels["suspicious_link"] = f"Suspicious offer link: {link_host[:120]}"
     for flag in flags:
         if flag in labels and labels[flag] not in details:
             details.append(labels[flag])
@@ -129,6 +145,10 @@ def dynamic_actions(
     if "personal_payment_channel" in flags:
         channel = _short(offer.payment_channel, 1) or "the requested channel"
         risk_actions.append(f"Do not send {channel}; verify it with {company} first.")
+    if "suspicious_link" in flags:
+        risk_actions.append(
+            f"Avoid the suspicious link; open {company}'s official careers page instead."
+        )
     if "free_email_recruiter" in flags:
         risk_actions.append(f"Request a reply from {company}'s official email domain.")
     if "high_pressure_urgency" in flags:
@@ -162,22 +182,20 @@ def dynamic_actions(
         profile_actions = [f"Wait for {company}'s official email before accepting."]
 
     selected = []
-    if risk_actions:
-        selected.append(risk_actions[0])
-        if verification_actions:
-            selected.append(verification_actions[0])
-        selected.append(profile_actions[0])
-        remaining_verification = verification_actions[1:]
-    else:
-        if verification_actions:
-            selected.append(verification_actions[0])
-        selected.append(profile_actions[0])
-        remaining_verification = verification_actions[1:]
-    for candidate in remaining_verification:
-        if len(selected) == 3:
-            break
-        if candidate not in selected:
+
+    def add_action(candidate: str) -> None:
+        if candidate not in selected and len(selected) < 3:
             selected.append(candidate)
+
+    for candidate in risk_actions[:2]:
+        add_action(candidate)
+    for candidate in verification_actions:
+        if len(selected) >= 2:
+            break
+        add_action(candidate)
+    add_action(profile_actions[0])
+    for candidate in verification_actions:
+        add_action(candidate)
 
     role = _short(offer.role, 2)
     fallbacks = [
@@ -211,7 +229,48 @@ def standard_questions(offer: ExtractedOffer) -> list[str]:
     return questions[:3]
 
 
-def validate_output(output: dict, evidence: list[Evidence], findings: list[dict], verdict: str) -> dict:
+VERIFY_LABELS = {
+    "company": ("Company presence", "Company ki pehchaan"),
+    "recruiter": ("Recruiter identity", "Recruiter ki pehchaan"),
+    "email_or_domain": ("Sender's company email", "Sender ka company email"),
+    "role": ("Role listing", "Role ki listing"),
+    "pay": ("Pay details", "Pay ki details"),
+}
+
+
+def _unverified_external_items(
+    findings: list[dict],
+    language: str,
+    flags: list[str] | None = None,
+) -> list[str]:
+    language_index = 1 if language == "hinglish" else 0
+    flags = flags or []
+    missing = []
+    for finding in findings:
+        if (
+            finding.get("status") != "UNVERIFIED"
+            or finding.get("basis", "external_search") != "external_search"
+        ):
+            continue
+        if (
+            finding.get("claim_id") == "email_or_domain"
+            and "free_email_recruiter" in flags
+        ):
+            continue
+        labels = VERIFY_LABELS.get(finding.get("claim_id"))
+        if labels and labels[language_index] not in missing:
+            missing.append(labels[language_index])
+    return missing[:3]
+
+
+def validate_output(
+    output: dict,
+    evidence: list[Evidence],
+    findings: list[dict],
+    verdict: str,
+    language: str = "simple_english",
+    flags: list[str] | None = None,
+) -> dict:
     text = json.dumps(output).lower()
     if any(word in text for word in BANNED_WORDS):
         raise ValueError("Banned wording found")
@@ -234,17 +293,17 @@ def validate_output(output: dict, evidence: list[Evidence], findings: list[dict]
     output["claims"] = []
     for finding in findings:
         claim = generated_claims.get(finding["claim_id"], {})
-        finding_evidence_ids = {
-            evidence_id for evidence_id in finding["evidence_ids"] if evidence_id in valid_ids
-        }
-        generated_evidence_ids = [
+        finding_evidence_ids = list(dict.fromkeys(
             evidence_id
-            for evidence_id in claim.get("evidence_ids", [])
-            if evidence_id in finding_evidence_ids
+            for evidence_id in finding["evidence_ids"]
+            if evidence_id in valid_ids
+        ))
+        finding_evidence_id_set = set(finding_evidence_ids)
+        generated_evidence_ids = [
+            evidence_id for evidence_id in dict.fromkeys(claim.get("evidence_ids", []))
+            if evidence_id in finding_evidence_id_set
         ]
-        evidence_ids = generated_evidence_ids or [
-            evidence_id for evidence_id in finding_evidence_ids
-        ]
+        evidence_ids = generated_evidence_ids or finding_evidence_ids
         output["claims"].append({
             "claim_id": finding["claim_id"],
             "status": finding["status"] if evidence_ids or not finding_evidence_ids else "UNVERIFIED",
@@ -256,6 +315,7 @@ def validate_output(output: dict, evidence: list[Evidence], findings: list[dict]
         })
     if any(len(claim["text"].split()) > 10 or len(claim["reason"].split()) > 14 for claim in output["claims"]):
         raise ValueError("Report claim exceeds a word limit")
+    output["cant_verify"] = _unverified_external_items(findings, language, flags)
     for field, limit in (("cant_verify", 12), ("do_this", 12), ("ask_them", 15)):
         if any(len(item.split()) > limit for item in output.get(field, [])):
             raise ValueError(f"Report {field} item exceeds the word limit")
@@ -294,7 +354,7 @@ async def compose_report(
 
     try:
         output = await gemini_json(prompt, payload, model)
-        output = validate_output(output, evidence, findings, verdict)
+        output = validate_output(output, evidence, findings, verdict, language, flags)
     except (httpx.HTTPError, RuntimeError, ValueError):
         logger.exception("Report generation failed; returning rule-based report")
         used_rule_based_report = True
@@ -312,15 +372,22 @@ async def compose_report(
                 }
                 for finding in findings
             ],
-            "cant_verify": ["The recruiter identity", "The role details", "The pay terms"],
+            "cant_verify": [],
             "do_this": actions,
             "ask_them": questions,
         }
-        output = validate_output(output, evidence, findings, verdict)
+        output = validate_output(output, evidence, findings, verdict, language, flags)
 
     output["language"] = language
     output["do_this"] = actions
     output["ask_them"] = questions
-    output["sources"] = [item.model_dump() for item in evidence]
+    cited_ids = {
+        evidence_id
+        for claim in output.get("claims", [])
+        for evidence_id in claim.get("evidence_ids", [])
+    }
+    output["sources"] = [
+        item.model_dump() for item in evidence if item.id in cited_ids
+    ]
     output["used_rule_based_report"] = used_rule_based_report
     return output

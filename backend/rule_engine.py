@@ -7,7 +7,19 @@ else:
     from models import Evidence, ExtractedOffer
 
 
-FREE_EMAIL_DOMAINS = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com"}
+FREE_EMAIL_DOMAINS = {
+    "aol.com",
+    "gmail.com",
+    "hotmail.com",
+    "icloud.com",
+    "live.com",
+    "outlook.com",
+    "proton.me",
+    "protonmail.com",
+    "rediffmail.com",
+    "yahoo.com",
+    "yandex.com",
+}
 HIGH_PRESSURE_PATTERN = re.compile(
     r"\b(?:act now|pay now|pay today|pay.{0,30}immediately|"
     r"send.{0,20}(?:now|immediately)|confirm.{0,20}(?:now|immediately)|"
@@ -36,6 +48,19 @@ NO_FEE_PHRASES = (
     "no recruitment fees",
     "no fees are charged",
 )
+OFFER_URL_PATTERN = re.compile(r"""https?://[^\s<>"']+""", re.IGNORECASE)
+SHORTENER_DOMAINS = {
+    "bit.ly",
+    "cutt.ly",
+    "goo.gl",
+    "is.gd",
+    "lnkd.in",
+    "ow.ly",
+    "rb.gy",
+    "rebrand.ly",
+    "t.co",
+    "tinyurl.com",
+}
 
 
 def _text(evidence: Evidence) -> str:
@@ -44,6 +69,74 @@ def _text(evidence: Evidence) -> str:
 
 def _query_sources(evidence: list[Evidence], *query_types: str) -> list[Evidence]:
     return [item for item in evidence if any(query_type in item.query_types for query_type in query_types)]
+
+
+def _contains_phrase(value: str | None, text: str) -> bool:
+    if not value:
+        return False
+    return bool(re.search(
+        rf"(?<!\w){re.escape(value.strip().casefold())}(?!\w)",
+        text.casefold(),
+    ))
+
+
+def _mentions_company(item: Evidence, company: str | None) -> bool:
+    if not company:
+        return False
+    text = _text(item)
+    if _contains_phrase(company, text):
+        return True
+    return any(
+        _contains_phrase(token, text)
+        for token in company.split()
+        if len(token) > 3
+    )
+
+
+def _mentions_domain(item: Evidence, domain: str | None) -> bool:
+    if not domain:
+        return False
+    normalized = domain.lower().removeprefix("www.")
+    return (
+        item.domain.lower().removeprefix("www.") == normalized
+        or item.domain.lower().removeprefix("www.").endswith(f".{normalized}")
+        or _contains_phrase(normalized, _text(item))
+    )
+
+
+def _matches_amount(amount: str | None, item: Evidence) -> bool:
+    if not amount:
+        return False
+    if _contains_phrase(amount, _text(item)):
+        return True
+    amount_digits = re.sub(r"\D", "", amount)
+    if len(amount_digits) < 3:
+        return False
+    result_amounts = {
+        re.sub(r"\D", "", value)
+        for value in re.findall(r"\d[\d,]*", _text(item))
+    }
+    return amount_digits in result_amounts
+
+
+def _suspicious_offer_link(
+    offer_text: str,
+    company_domain: str,
+) -> tuple[str, str] | None:
+    for match in OFFER_URL_PATTERN.finditer(offer_text):
+        url = match.group(0).rstrip(".,;:!?)]}")
+        host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+        if not host:
+            continue
+        if any(host == domain or host.endswith(f".{domain}") for domain in SHORTENER_DOMAINS):
+            return url, host
+        if any(label.startswith("xn--") for label in host.split(".")):
+            return url, host
+        if company_domain and company_domain in host and not (
+            host == company_domain or host.endswith(f".{company_domain}")
+        ):
+            return url, host
+    return None
 
 
 def _unique_sources(evidence: list[Evidence], limit: int = 2) -> list[Evidence]:
@@ -94,16 +187,10 @@ def build_findings(
     company_domain_url = company_domain_url if "://" in company_domain_url else f"//{company_domain_url}"
     company_domain = (urlparse(company_domain_url).hostname or "").lower().removeprefix("www.")
 
-    company_tokens = [
-        token.lower()
-        for token in (offer.company or "").split()
-        if len(token) > 3
-    ]
     company_matches = [
         item for item in official
         if offer.company and (
-            offer.company.lower() in _text(item)
-            or any(token in _text(item) for token in company_tokens)
+            _mentions_company(item, offer.company)
             or (
                 company_domain
                 and (
@@ -113,15 +200,17 @@ def build_findings(
             )
         )
     ]
-    company_context = company_matches or _query_sources(
-        evidence, "official", "registration_news"
-    )[:2]
+    company_context = company_matches or [
+        item
+        for item in _query_sources(evidence, "official", "registration_news")
+        if _mentions_company(item, offer.company)
+    ][:2]
     findings.append(_finding(
         "company",
         f"Company: {offer.company}" if offer.company else "Company not named",
         "SUPPORTED" if company_matches else "UNVERIFIED",
         "An official result names this company." if company_matches
-        else "Related company searches are linked, but did not confirm an official presence."
+        else "A related result mentions this company, but did not confirm an official presence."
         if company_context
         else "We could not confirm the company from official sources.",
         company_context[:2],
@@ -130,9 +219,13 @@ def build_findings(
 
     recruiter_matches = [
         item for item in official
-        if offer.recruiter and offer.recruiter.lower() in _text(item)
+        if _contains_phrase(offer.recruiter, _text(item))
     ]
-    recruiter_context = recruiter_matches or _query_sources(evidence, "recruiter")
+    recruiter_context = recruiter_matches or [
+        item for item in _query_sources(evidence, "recruiter")
+        if _contains_phrase(offer.recruiter, _text(item))
+        and (not offer.company or _mentions_company(item, offer.company))
+    ]
     findings.append(_finding(
         "recruiter",
         f"Recruiter: {offer.recruiter}" if offer.recruiter else "Recruiter not named",
@@ -148,7 +241,14 @@ def build_findings(
 
     domain_sources: list[Evidence] = []
     email_domain = (offer.email_domain or "").lower()
-    email_context = _query_sources(evidence, "email_domain")
+    email_context = [
+        item for item in _query_sources(evidence, "email_domain")
+        if (
+            _mentions_domain(item, email_domain)
+            or _mentions_domain(item, company_domain)
+        )
+        and (not offer.company or _mentions_company(item, offer.company))
+    ]
     official_email_sources = [
         item for item in official
         if (email_domain and (
@@ -194,9 +294,13 @@ def build_findings(
 
     role_matches = [
         item for item in official
-        if offer.role and offer.role.lower() in _text(item)
+        if _contains_phrase(offer.role, _text(item))
     ]
-    role_context = role_matches or _query_sources(evidence, "role", "careers")
+    role_context = role_matches or [
+        item for item in _query_sources(evidence, "role", "careers")
+        if _contains_phrase(offer.role, _text(item))
+        and (not offer.company or _mentions_company(item, offer.company))
+    ]
     findings.append(_finding(
         "role",
         f"Role: {offer.role}" if offer.role else "Role not named",
@@ -211,9 +315,16 @@ def build_findings(
 
     pay_matches = [
         item for item in official
-        if offer.pay and offer.pay.lower() in _text(item)
+        if _matches_amount(offer.pay, item)
+        and (not offer.company or _mentions_company(item, offer.company))
+        and (not offer.role or _contains_phrase(offer.role, _text(item)))
     ]
-    pay_context = pay_matches or _query_sources(evidence, "pay")
+    pay_context = pay_matches or [
+        item for item in _query_sources(evidence, "pay")
+        if _matches_amount(offer.pay, item)
+        and (not offer.company or _mentions_company(item, offer.company))
+        and (not offer.role or _contains_phrase(offer.role, _text(item)))
+    ]
     findings.append(_finding(
         "pay",
         f"Pay: {offer.pay}" if offer.pay else "Pay not mentioned",
@@ -230,7 +341,16 @@ def build_findings(
         item for item in official
         if any(phrase in _text(item) for phrase in NO_FEE_PHRASES)
     ]
-    fee_context = fee_evidence or _query_sources(evidence, "fraud_notice")[:2]
+    fee_context = []
+    if offer.fee_asked is True:
+        fee_context = fee_evidence or [
+            item for item in _query_sources(evidence, "fraud_notice")
+            if any(
+                term in _text(item)
+                for term in ("fee", "charge", "deposit", "candidate payment")
+            )
+            and (not offer.company or _mentions_company(item, offer.company))
+        ][:2]
     if offer.fee_asked is True:
         flags.append("asks_fee")
         fee_status = "CONTRADICTED" if fee_evidence else "SUPPORTED"
@@ -257,23 +377,13 @@ def build_findings(
     ))
 
     payment_channel = offer.payment_channel
-    payment_context = []
     if payment_channel in {"UPI", "crypto", "gift_card", "cash"}:
         flags.append("personal_payment_channel")
-        payment_terms = {
-            "gift_card": ("gift card", "gift-card"),
-            "crypto": ("crypto", "cryptocurrency"),
-        }.get(payment_channel, (payment_channel.lower(),))
-        payment_context = [
-            item for item in _query_sources(evidence, "scam_reports")
-            if any(term in _text(item) for term in payment_terms)
-        ][:2]
     findings.append(_finding(
         "payment_channel",
         f"Payment channel: {payment_channel}" if payment_channel else "Payment channel not mentioned",
         "SUPPORTED" if payment_channel else "UNVERIFIED",
         "The offer names this payment channel." if payment_channel else "No payment channel was identified.",
-        payment_context,
         highlight=_highlight(payment_channel, offer_text),
         basis="offer_text",
     ))
@@ -325,12 +435,26 @@ def build_findings(
         basis="offer_text",
     ))
 
+    suspicious_link = _suspicious_offer_link(offer_text, company_domain)
+    if suspicious_link:
+        link, host = suspicious_link
+        flags.append("suspicious_link")
+        findings.append(_finding(
+            "suspicious_link",
+            f"Link domain: {host}",
+            "SUPPORTED",
+            "The offer contains a shortened, deceptive, or encoded link.",
+            highlight=link,
+            basis="offer_text",
+        ))
+
     if any(flag in flags for flag in (
         "asks_fee",
         "personal_payment_channel",
         "free_email_recruiter",
         "high_pressure_urgency",
         "sensitive_info_requested",
+        "suspicious_link",
     )):
         verdict = "HIGH_RISK"
     elif (

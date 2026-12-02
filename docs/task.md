@@ -217,6 +217,7 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.17 (C) Remove the homepage hero explanation paragraph
 - [x] 3.18 (C) Remove the explanatory subtitle under the offer text box heading
 - [x] 3.19 (C) Remove the report-page description and successful persistence status text while retaining storage errors
+- [x] 3.20 (C) Tighten claim-targeted searches and source attribution, separate offer red flags from missing verification, and keep report scoring/advice deterministic
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -350,6 +351,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [report-state-fixes 2026-12-02] Fixed unsave persistence for report payload requests, made Saved cards disappear immediately, and verified all verdict save controls plus History/Saved views with backend and browser regression tests.
 - [audit-fixes 2026-12-02] Required independent domain corroboration, added SSE error handling and partial search results, paginated Gmail, aligned image types, and added bounded analysis input/rate/job limits; targeted backend and frontend checks passed.
 - [gmail-body-classifier 2026-12-02] Passed cleaned Gmail body text and offer metadata to the batched classifier, required validated `is_offer` output before picker display, and tested HTML cleanup, application receipts, digests, and deterministic fallbacks.
+- [report-engine 2026-12-02] Added claim-specific search terms, evidence-to-claim relevance filters and cited-source-only reports; isolated offer-text red flags, flagged deceptive links, and verified profile fit, three-step advice, report state and Gmail regressions.
 
 ---
 

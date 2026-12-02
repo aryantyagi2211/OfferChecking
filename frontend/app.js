@@ -276,8 +276,8 @@ function sourceTypeName(sourceType) {
   return ({
     official: "Official domain",
     job_board: "Job board",
-    news: "News",
-    forum: "Forum",
+    news: "External news",
+    forum: "External forum",
     unknown: "Other"
   })[sourceType] || "Other";
 }

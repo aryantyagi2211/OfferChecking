@@ -9,7 +9,7 @@ import httpx
 
 import app as app_module
 from models import ExtractedOffer
-from report import dynamic_actions, red_flag_details
+from report import dynamic_actions, red_flag_details, validate_output
 from relevance import score_relevance
 from rule_engine import build_findings
 
@@ -143,6 +143,74 @@ def check_dynamic_report_advice():
         score_relevance({"target_roles": ["UX Designer"]}, "UX Designer", "UX Designer opportunity."),
     )
     assert actions != other_actions
+
+
+def check_suspicious_links_and_separate_red_flags():
+    offer = ExtractedOffer(
+        company="Northgate",
+        company_domain="northgate.com",
+        email_domain="gmail.com",
+        role="Data Analyst",
+        fee_asked=True,
+        fee_amount="Rs 999",
+        urgency="pay today",
+    )
+    offer_text = (
+        "Pay Rs 999 today only or lose the role. "
+        "Use https://northgate.com.verify-login.net/offer"
+    )
+    findings, flags, verdict = build_findings(offer, [], offer_text)
+    assert "asks_fee" in flags
+    assert "high_pressure_urgency" in flags
+    assert "suspicious_link" in flags
+    assert verdict == "HIGH_RISK"
+    link_finding = next(item for item in findings if item["claim_id"] == "suspicious_link")
+    assert link_finding["basis"] == "offer_text"
+    assert link_finding["evidence_ids"] == []
+
+    flags_details = red_flag_details(flags, offer, findings)
+    assert any("Fee requested" in item for item in flags_details)
+    assert any("deadline" in item for item in flags_details)
+    assert any("link" in item.lower() for item in flags_details)
+    assert any("verify-login.net" in item for item in flags_details)
+
+    actions = dynamic_actions(offer, findings, flags, verdict)
+    assert len(actions) == 3 and len(set(actions)) == 3
+    assert any("pay" in item.lower() for item in actions)
+    assert any("link" in item.lower() for item in actions)
+
+    report = validate_output(
+        {
+            "headline": "Review this offer",
+            "summary": "Some details could not be confirmed.",
+            "claims": [],
+            "cant_verify": ["Fee request missing", "Urgency missing", "Link missing"],
+            "do_this": [],
+            "ask_them": [],
+        },
+        [],
+        findings,
+        verdict,
+        flags=flags,
+    )
+    assert all(
+        not any(term in item.casefold() for term in ("fee", "urgency", "link"))
+        for item in report["cant_verify"]
+    )
+    assert report["cant_verify"]
+    assert all("email" not in item.casefold() for item in report["cant_verify"])
+
+    legitimate_link_offer = ExtractedOffer(
+        company="Northgate",
+        company_domain="northgate.com",
+        fee_asked=False,
+    )
+    _, legitimate_flags, _ = build_findings(
+        legitimate_link_offer,
+        [],
+        "Apply at https://careers.northgate.com/jobs",
+    )
+    assert "suspicious_link" not in legitimate_flags
 
 
 async def check_profile_and_report_api():
@@ -480,6 +548,7 @@ async def check_analysis_includes_relevance():
         "fee_asked": None,
         "urgency": None,
         "payment_channel": None,
+        "fee_amount": None,
     }
 
 
@@ -570,6 +639,7 @@ async def check_analysis_limits_and_job_expiry():
 if __name__ == "__main__":
     check_profile_relevance()
     check_dynamic_report_advice()
+    check_suspicious_links_and_separate_red_flags()
     asyncio.run(check_profile_and_report_api())
     asyncio.run(check_account_scoped_remote_sync())
     asyncio.run(check_analysis_includes_relevance())

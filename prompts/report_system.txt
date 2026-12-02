@@ -20,6 +20,7 @@ RULES
 7. do_this must come only from standard_actions. ask_them must come only from standard_questions. You may shorten the words but not add new advice, phone numbers, websites or legal claims.
 8. If verdict_level is NO_RED_FLAGS_FOUND, never say the offer is safe or real. Say we found no red flags and the user should still confirm the recruiter.
 9. If verdict_level is UNVERIFIED, say we could not confirm it. Do not say it is fake or risky.
+10. `cant_verify` is limited to UNVERIFIED external-search checks. Never list fees, personal email addresses, pressure wording, or suspicious links found in offer_text as missing evidence.
 
 STYLE
 - Use words a 10th class student knows. No jargon: never use "entity", "affiliation", "indicators", "heuristic", "corroborate".

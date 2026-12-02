@@ -659,6 +659,7 @@ async def stream(job_id: str):
                 fee_asked=offer.fee_asked,
                 urgency=offer.urgency,
                 payment_channel=offer.payment_channel,
+                fee_amount=offer.fee_amount,
             ))
             while not investigation.done() or not progress_queue.empty():
                 try:
@@ -692,7 +693,7 @@ async def stream(job_id: str):
             report["demo_fallback"] = used_demo_fallback
             relevance = score_relevance(job["profile"], offer.role, offer_text)
             report.update(relevance)
-            report["red_flags"] = red_flag_details(rule_flags, offer)
+            report["red_flags"] = red_flag_details(rule_flags, offer, findings)
             report["do_this"] = dynamic_actions(
                 offer,
                 findings,
