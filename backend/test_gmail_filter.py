@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import time
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import httpx
 
 import gmail_filter
+import gmail_oauth
 
 
 def _email(**overrides):
@@ -22,6 +24,92 @@ def _email(**overrides):
     }
     message.update(overrides)
     return message
+
+
+def check_clean_body_classification():
+    html_offer = """<html><head><style>.tracking{display:none}</style></head>
+    <body><p>Dear Aryan, we are pleased to offer you the Data Intern role.</p>
+    <p>Stipend: Rs 30,000. Joining date: 15 January.</p>
+    <div style="display:none">Weekly opportunities. Apply now.</div>
+    <p>Unsubscribe from marketing updates</p></body></html>"""
+    encoded_body = base64.urlsafe_b64encode(html_offer.encode()).decode().rstrip("=")
+    offer_message = gmail_oauth._email_message({
+        "id": "clean-offer",
+        "snippet": "An internship offer",
+        "payload": {
+            "mimeType": "multipart/mixed",
+            "headers": [
+                {"name": "From", "value": "Recruiter <jobs@example.com>"},
+                {"name": "Subject", "value": "Your Data Intern offer"},
+            ],
+            "parts": [
+                {
+                    "mimeType": "text/html",
+                    "body": {"data": encoded_body},
+                },
+                {
+                    "mimeType": "application/pdf",
+                    "filename": "Offer_Letter.pdf",
+                    "body": {"attachmentId": "attachment-1"},
+                },
+            ],
+        },
+    })
+    application_message = _email(
+        id="application-receipt",
+        sender="Careers <noreply@example.com>",
+        subject="We received your application",
+        body="This is an automated confirmation that your application was submitted.",
+    )
+    calls = []
+
+    async def fake_classifier(system_prompt, payload, model, task):
+        calls.append((system_prompt, payload))
+        return {
+            "classifications": [
+                {
+                    "id": "clean-offer",
+                    "is_offer": True,
+                    "classification": "DIRECT_OFFER",
+                    "reason": "Role, stipend, and joining date are stated.",
+                    "badge": "Offer PDF Attached",
+                },
+                {
+                    "id": "application-receipt",
+                    "is_offer": False,
+                    "classification": "NOISE_DIGEST",
+                    "reason": "Automated application receipt only.",
+                    "badge": "Not an Offer",
+                },
+            ]
+        }
+
+    with (
+        patch.dict(os.environ, {"GMAIL_CLASSIFY_MODEL": "fast-test-model"}),
+        patch.object(gmail_filter, "gemini_json", fake_classifier),
+    ):
+        results = asyncio.run(
+            gmail_filter.classify_gmail_candidates([offer_message, application_message])
+        )
+
+    assert len(calls) == 1
+    system_prompt, payload = calls[0]
+    assert "cleaned body_text" in system_prompt
+    assert "application-received/submitted acknowledgements" in system_prompt
+    offer_payload = payload["emails"][0]
+    assert offer_payload["from"] == "Recruiter <jobs@example.com>"
+    assert offer_payload["subject"] == "Your Data Intern offer"
+    assert offer_payload["attachment_names"] == ["Offer_Letter.pdf"]
+    assert "Stipend: Rs 30,000" in offer_payload["body_text"]
+    assert "Weekly opportunities" not in offer_payload["body_text"]
+    assert "Unsubscribe" not in offer_payload["body_text"]
+    assert "<style>" not in offer_payload["body_text"]
+    assert results["clean-offer"]["is_offer"] is True
+    assert results["clean-offer"]["filter_badge"] == "Offer PDF Attached"
+    assert results["clean-offer"]["filter_reason"] == "Role, stipend, and joining date are stated."
+    assert results["application-receipt"]["is_offer"] is False
+    assert results["application-receipt"]["classification"] == "NOISE_DIGEST"
+    print("PASS: cleaned HTML offer body + metadata classified; application receipt rejected")
 
 
 def check_bulk_digest_and_quiz_prefilters():
@@ -119,7 +207,7 @@ def check_single_batch_classification_and_timeout_fallback():
         _email(
             id="recruiter-1",
             subject="Software Engineer role",
-            body="I'm a recruiter reaching out about a specific role. " + ("x" * 800),
+            body="I'm a recruiter reaching out about a specific role. " + ("x" * 1500),
         ),
         _email(
             id="bulk-1",
@@ -134,9 +222,27 @@ def check_single_batch_classification_and_timeout_fallback():
         calls.append((system_prompt, payload, model, task))
         return {
             "classifications": [
-                {"id": "offer-1", "classification": "DIRECT_OFFER"},
-                {"id": "recruiter-1", "classification": "RECRUITER_OUTREACH"},
-                {"id": "bulk-1", "classification": "NOISE_DIGEST"},
+                {
+                    "id": "offer-1",
+                    "is_offer": True,
+                    "classification": "DIRECT_OFFER",
+                    "reason": "Offer letter with role details.",
+                    "badge": "Offer PDF Attached",
+                },
+                {
+                    "id": "recruiter-1",
+                    "is_offer": True,
+                    "classification": "RECRUITER_OUTREACH",
+                    "reason": "Recruiter asks about a specific engineering role.",
+                    "badge": "Recruiter Thread",
+                },
+                {
+                    "id": "bulk-1",
+                    "is_offer": False,
+                    "classification": "NOISE_DIGEST",
+                    "reason": "Bulk roundup with multiple openings.",
+                    "badge": "Not an Offer",
+                },
             ]
         }
 
@@ -149,15 +255,16 @@ def check_single_batch_classification_and_timeout_fallback():
     assert len(calls) == 1
     supplied = calls[0][1]["emails"]
     assert [email["id"] for email in supplied] == ["offer-1", "recruiter-1", "bulk-1"]
-    assert len(supplied[1]["content_excerpt"]) == 750
+    assert len(supplied[1]["body_text"]) == 1200
+    assert supplied[1]["from"] == "Recruiter <recruiter@example.com>"
     assert supplied[0]["attachment_names"] == ["Offer_Letter.pdf"]
     assert results["offer-1"]["filter_badge"] == "Offer PDF Attached"
-    assert results["offer-1"]["filter_reason"] == "Personal job or internship offer details found."
+    assert results["offer-1"]["filter_reason"] == "Offer letter with role details."
     assert results["recruiter-1"]["filter_badge"] == "Recruiter Thread"
-    assert results["recruiter-1"]["filter_reason"] == "One-to-one recruiter message about a specific role."
+    assert results["recruiter-1"]["filter_reason"] == "Recruiter asks about a specific engineering role."
     assert results["bulk-1"]["classification"] == "NOISE_DIGEST"
-    assert results["bulk-1"]["filter_badge"] == "Filtered"
-    assert results["bulk-1"]["filter_reason"] == "Classified as a bulk digest or promotion."
+    assert results["bulk-1"]["filter_badge"] == "Not an Offer"
+    assert results["bulk-1"]["filter_reason"] == "Bulk roundup with multiple openings."
     print("PASS: 3 emails classified in one LLM batch with classification/reason badges")
 
     async def slow_classifier(*args, **kwargs):
@@ -260,8 +367,31 @@ def check_missing_key_rate_limit_and_malformed_json_fallbacks():
     assert "malformed response" in "\n".join(captured.output)
     print("PASS: Malformed classifier schema -> warning + deterministic fallback")
 
+    async def inconsistent_classifier(*args, **kwargs):
+        return {
+            "classifications": [
+                {
+                    "id": "offer-fallback",
+                    "is_offer": False,
+                    "classification": "DIRECT_OFFER",
+                },
+                {
+                    "id": "digest-fallback",
+                    "is_offer": True,
+                    "classification": "NOISE_DIGEST",
+                },
+            ]
+        }
+
+    with patch.dict(os.environ, {"GMAIL_CLASSIFY_MODEL": "fast-test-model"}, clear=True):
+        with patch.object(gmail_filter, "gemini_json", inconsistent_classifier):
+            inconsistent = asyncio.run(gmail_filter.classify_gmail_candidates(messages))
+    assert {key: value["classification"] for key, value in inconsistent.items()} == expected
+    print("PASS: Inconsistent is_offer/category output -> deterministic fallback")
+
 
 if __name__ == "__main__":
+    check_clean_body_classification()
     check_bulk_digest_and_quiz_prefilters()
     check_direct_offer_and_recruiter_fallbacks()
     check_single_batch_classification_and_timeout_fallback()

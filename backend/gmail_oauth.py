@@ -1006,7 +1006,11 @@ async def gmail_messages(request: Request):
     matches = []
     for message in classifier_candidates:
         classification = classifications.get(message["id"], {})
-        if classification.get("classification") not in {"DIRECT_OFFER", "RECRUITER_OUTREACH"}:
+        if (
+            classification.get("is_offer") is not True
+            or classification.get("classification")
+            not in {"DIRECT_OFFER", "RECRUITER_OUTREACH"}
+        ):
             filtered_count += 1
             continue
         visible_message = {

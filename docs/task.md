@@ -266,6 +266,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [x] Report Save/Unsave works for HIGH_RISK, UNVERIFIED, and NO_RED_FLAGS_FOUND; History includes all three verdicts
 - [x] Unsave removes a report from Saved immediately and persists the unsaved state
 - [x] Audit follow-up: corroborate official domains, recover cleanly from SSE/search failures, paginate Gmail, and bound public analysis jobs and input
+- [x] Gmail picker classifies cleaned email bodies with sender, subject, and attachments; unrelated/application-receipt emails are excluded
 
 ---
 
@@ -348,6 +349,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [profile-readonly-edit 2026-11-30] Made both profile cards read-only by default, added independent pencil edit modes with cancel/save, and verified display state, edit isolation, cancel, saving, and mobile stacking in browser.
 - [report-state-fixes 2026-12-02] Fixed unsave persistence for report payload requests, made Saved cards disappear immediately, and verified all verdict save controls plus History/Saved views with backend and browser regression tests.
 - [audit-fixes 2026-12-02] Required independent domain corroboration, added SSE error handling and partial search results, paginated Gmail, aligned image types, and added bounded analysis input/rate/job limits; targeted backend and frontend checks passed.
+- [gmail-body-classifier 2026-12-02] Passed cleaned Gmail body text and offer metadata to the batched classifier, required validated `is_offer` output before picker display, and tested HTML cleanup, application receipts, digests, and deterministic fallbacks.
 
 ---
 

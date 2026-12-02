@@ -469,6 +469,7 @@ async def run_gmail_oauth_checks():
         classifier_batches.append([message["id"] for message in messages])
         return {
             message["id"]: {
+                "is_offer": message["id"] != "message-weekly-digest",
                 "classification": (
                     "NOISE_DIGEST"
                     if message["id"] == "message-weekly-digest"
@@ -570,6 +571,7 @@ async def run_gmail_oauth_checks():
                     "From: Recruiter <jobs@example.org>\n\n"
                     "Role: Data Intern\nStipend: Rs 12,000"
                 )
+                assert message["is_offer"] is True
                 assert message["classification"] == "DIRECT_OFFER"
                 assert message["filter_badge"] == "Direct Offer"
 
