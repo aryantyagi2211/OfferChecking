@@ -94,7 +94,10 @@ EMAIL_FOOTER = re.compile(
 GMAIL_SEARCH_QUERY = (
     'newer_than:45d {"offer letter" "internship offer" "job offer" '
     '"pleased to offer" "selected for" "appointment letter" "joining date" '
-    'stipend CTC recruiter "hiring manager" interview role freelance contract} '
+    '"employment agreement" "contract offer" "offer attached" "join us as" '
+    '"finalize terms" "offer stage" onboarding "paid project sprint" '
+    '"trial project" stipend CTC recruiter "hiring manager" interview role '
+    'freelance contract} '
     '-from:unstop.news -from:linkedin.com -from:internshala.com -from:naukri.com '
     '-"recommended opportunities" -"view all internships" '
     '-"view all competitions" -"register here" -unsubscribe '
@@ -106,12 +109,14 @@ JOB_CONTEXT = re.compile(
     re.IGNORECASE,
 )
 OFFER_CONTEXT = re.compile(
-    r"\b(?:offer(?:\s+letter)?|selected|selection|appointment|onboarding|contract)\b",
+    r"\b(?:offer(?:[\s-]+(?:letter|stage))?|selected|selection|appointment|"
+    r"onboarding|contract|agreement|joining)\b",
     re.IGNORECASE,
 )
 EMPLOYMENT_CONTEXT = re.compile(
     r"\b(?:job|intern(?:ship)?|freelanc(?:e|er|ing)|role|position|salary|stipend|"
-    r"recruiter|candidate|employment|employee|employer|joining)\b",
+    r"recruiter|candidate|employment|employee|employer|joining|contract(?:or)?|"
+    r"project sprint|paid project|trial project)\b",
     re.IGNORECASE,
 )
 

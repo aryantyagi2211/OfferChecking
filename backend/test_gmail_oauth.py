@@ -58,6 +58,22 @@ def check_vercel_session_secret_is_not_written_to_repo():
             assert gmail_oauth._session_secret() is None
 
 
+def check_expanded_gmail_search_terms():
+    query = gmail_oauth.GMAIL_SEARCH_QUERY.lower()
+    for term in (
+        '"employment agreement"',
+        '"contract offer"',
+        '"join us as"',
+        '"finalize terms"',
+        '"offer stage"',
+        "onboarding",
+        '"paid project sprint"',
+        '"trial project"',
+    ):
+        assert term in query
+    print("PASS: Gmail search includes casual, attachment, contract, trial, and onboarding cues")
+
+
 def _encoded_body(text: str) -> str:
     return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
 
@@ -715,5 +731,6 @@ async def run_gmail_oauth_checks():
 
 if __name__ == "__main__":
     check_gmail_text_cleanup()
+    check_expanded_gmail_search_terms()
     asyncio.run(run_gmail_oauth_checks())
     asyncio.run(check_google_login_and_account_isolation())

@@ -95,7 +95,7 @@ def check_clean_body_classification():
     assert len(calls) == 1
     system_prompt, payload = calls[0]
     assert "cleaned body_text" in system_prompt
-    assert "application-received/submitted acknowledgements" in system_prompt
+    assert "application-received/submitted receipts without an offer" in system_prompt
     offer_payload = payload["emails"][0]
     assert offer_payload["from"] == "Recruiter <jobs@example.com>"
     assert offer_payload["subject"] == "Your Data Intern offer"
@@ -199,6 +199,126 @@ def check_direct_offer_and_recruiter_fallbacks():
     assert eligible
     assert gmail_filter.deterministic_gmail_classification(recruiter) == "RECRUITER_OUTREACH"
     print("PASS: Role-specific recruiter message -> RECRUITER_OUTREACH")
+
+
+def check_broadened_offer_allow_rules():
+    messages = [
+        _email(
+            id="casual-join",
+            subject="Join our Product Analyst team",
+            body=(
+                "Hi Aryan, we'd love you to join us as a Product Analyst. "
+                "Let's finalize terms this week."
+            ),
+        ),
+        _email(
+            id="finalize-terms",
+            subject="Product Analyst role - terms",
+            body="Hi Aryan, the team is ready to finalize terms for the role.",
+        ),
+        _email(
+            id="attachment-only-offer",
+            subject="Documents attached",
+            body="",
+            attachment_names=["Offer_Letter.pdf"],
+        ),
+        _email(
+            id="attached-agreement",
+            subject="Employment agreement attached",
+            body="Please review and sign the attached agreement before your start date.",
+            attachment_names=["Employment_Agreement.pdf"],
+        ),
+        _email(
+            id="freelance-contract",
+            subject="Freelance contract opportunity",
+            body="We are offering you a six-week freelance contract as a designer.",
+        ),
+        _email(
+            id="paid-trial-sprint",
+            subject="Paid project sprint",
+            body=(
+                "We'd like to offer you a two-week paid trial project with our design team."
+            ),
+        ),
+        _email(
+            id="selection-update",
+            subject="Selection confirmed for Product Analyst",
+            body=(
+                "Congratulations Aryan, you've been selected for the Product Analyst role. "
+                "We will share the remaining terms shortly."
+            ),
+        ),
+        _email(
+            id="onboarding-update",
+            subject="Onboarding confirmed",
+            body="Your onboarding is scheduled for Monday. Welcome to the team.",
+        ),
+    ]
+
+    for message in messages:
+        eligible, reason = gmail_filter.prefilter_gmail_candidate(
+            message,
+            gmail_oauth.is_job_related_email(message),
+        )
+        assert eligible, f"{message['id']} was rejected: {reason}"
+        assert gmail_filter.deterministic_gmail_classification(message) == "DIRECT_OFFER"
+
+    with patch.dict(os.environ, {}, clear=True):
+        fallback = asyncio.run(gmail_filter.classify_gmail_candidates(messages))
+    assert all(fallback[message["id"]]["is_offer"] is True for message in messages)
+    assert all(
+        fallback[message["id"]]["classification"] == "DIRECT_OFFER"
+        for message in messages
+    )
+
+    prompt = gmail_filter.GMAIL_CLASSIFIER_PROMPT.lower()
+    for phrase in (
+        "compensation, formal ctc, or",
+        "finalize offer terms",
+        "attachment_names",
+        "freelance, contract, trial",
+        "selection, offer-stage",
+        "assessment invitations",
+    ):
+        assert phrase in prompt
+
+    application_receipt = _email(
+        id="plain-application-receipt",
+        subject="Application received for Software Engineer",
+        body="We received your application. This is not an offer or selection update.",
+    )
+    assessment_invite = _email(
+        id="assessment-invite",
+        subject="Coding assessment for Software Engineer",
+        body="Please complete the coding assessment by Friday.",
+    )
+    assessment_selection = _email(
+        id="assessment-selection",
+        subject="Software Engineer assessment",
+        body="You have been selected for a coding assessment, scheduled for Friday.",
+    )
+    job_description_attachment = _email(
+        id="job-description-attachment",
+        subject="Application received for Software Engineer",
+        body="We received your application.",
+        attachment_names=["Job_Description.pdf"],
+    )
+    assert gmail_filter.deterministic_gmail_classification(application_receipt) == "NOISE_DIGEST"
+    assert gmail_filter.deterministic_gmail_classification(assessment_invite) == "NOISE_DIGEST"
+    assert (
+        gmail_filter.deterministic_gmail_classification(assessment_selection)
+        == "NOISE_DIGEST"
+    )
+    assert not gmail_filter.has_strong_direct_offer_signal(job_description_attachment)
+    assert (
+        gmail_filter.deterministic_gmail_classification(job_description_attachment)
+        == "NOISE_DIGEST"
+    )
+    print(
+        "PASS: Casual, attachment, freelance/trial, selection, and onboarding offers "
+        "pass deterministic fallback without salary figures"
+    )
+    print("PASS: Plain application receipt and assessment invite remain filtered")
 
 
 def check_single_batch_classification_and_timeout_fallback():
@@ -394,6 +514,7 @@ if __name__ == "__main__":
     check_clean_body_classification()
     check_bulk_digest_and_quiz_prefilters()
     check_direct_offer_and_recruiter_fallbacks()
+    check_broadened_offer_allow_rules()
     check_single_batch_classification_and_timeout_fallback()
     check_missing_key_rate_limit_and_malformed_json_fallbacks()
     print("gmail_filter: all Gmail filter checks passed")
