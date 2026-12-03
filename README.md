@@ -4,7 +4,7 @@
 
 **Live App:** [https://offercheck-lfok.onrender.com/](https://offercheck-lfok.onrender.com/)
 
-**Deployment status:** Render remains the active live deployment; Vercel and Firebase Hosting/Cloud Run configs are also maintained in this repository.
+**Deployment status:** Render remains active. Firebase Hosting/Cloud Run and Vercel configuration files have been removed from this repository.
 ## The problem
 
 Scams can borrow a real company’s name and look convincing. Candidates face impersonated recruiters, advance-fee traps, WhatsApp/Hinglish pitches, and spoofed email addresses.
@@ -113,7 +113,7 @@ Add credentials to the local `.env` file; never commit it. **Only `YOU_API_KEY` 
 | `ANALYZE_MODEL` | Gemini analysis model; sample default is `gemini-2.5-flash`. |
 | `GROQ_API_KEY` | Optional Groq text-generation provider key. |
 | `GROQ_MODEL` | Groq model; sample default is `openai/gpt-oss-20b`. |
-| `SESSION_SECRET` | Stable secret for encrypted Gmail cookies, OAuth state, and browser identity. Set explicitly on Vercel; generated locally if empty. |
+| `SESSION_SECRET` | Stable secret for encrypted Gmail cookies, OAuth state, and browser identity. Set explicitly for hosted deployments; generated locally if empty. |
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth client ID for Gmail. |
 | `GOOGLE_CLIENT_SECRET` | Optional Google OAuth client secret for Gmail. |
 | `GOOGLE_REDIRECT_URI` | OAuth callback URI; default is `http://127.0.0.1:8000/auth/google/callback`. |
@@ -124,7 +124,7 @@ Add credentials to the local `.env` file; never commit it. **Only `YOU_API_KEY` 
 
 For Gmail, enable the Gmail API in Google Cloud, configure the OAuth consent screen, and add your account as a test user. Create a Web application OAuth client and register the redirect URI above. The app requests only `gmail.readonly`.
 Google OAuth credentials can also be supplied as a `client_secret.json` in `backend/`, the repository root, or `/etc/secrets/`.
-On Vercel, configure a stable random `SESSION_SECRET` in project environment variables; do not rely on an auto-generated cold-start secret. Without database credentials, profiles and reports persist in the current browser only.
+For hosted deployments, configure a stable random `SESSION_SECRET`; do not rely on an auto-generated cold-start secret. Without database credentials, profiles and reports persist in the current browser only.
 Public `/analyze` requests are limited to 20,000 offer-text characters and 12 MB per request, with five requests per client address per 10 minutes and at most 16 pending jobs (15-minute TTL). The in-memory rate limit is per worker, so production deployments with multiple workers/serverless instances should also enable platform-level rate limiting.
 
 Run the app from the repository root:
@@ -138,17 +138,6 @@ For Render, use `pip install -r requirements.txt` as the build command and:
 ```text
 uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 ```
-
-### Firebase Hosting + Google Cloud Run
-
-Firebase Hosting serves `frontend/`; its rewrites send `/api/**`, `/analyze`, `/stream/**`, and `/auth/**` to the `offercheck-api` Cloud Run service in `asia-south1`. The root `Dockerfile` packages the FastAPI app and its static assets for Cloud Run. This deployment is separate from the existing Vercel deployment at `https://offerchecks.vercel.app/`; keep each platform's environment variables configured independently.
-
-1. The default Firebase project is `offercheck-3e689`; run `firebase use --add` if deploying to a different project.
-2. Deploy the Cloud Run service from the repository root with the included Dockerfile, service name `offercheck-api`, region `asia-south1`, and one worker. Set a stable `SESSION_SECRET` and provider/OAuth/database settings in Cloud Run environment variables or Secret Manager. Do not copy `.env` or `client_secret.json` into the image.
-3. Run `firebase deploy --only hosting` from the repository root. Firebase Hosting's Cloud Run rewrites require Cloud Run ingress to allow requests from Hosting; the service is publicly invokable, so keep app-level protections and secrets configured.
-4. For Google sign-in/Gmail OAuth, add the deployed Hosting domain as an authorized JavaScript origin and set `GOOGLE_REDIRECT_URI` to `https://YOUR_FIREBASE_PROJECT_ID.web.app/auth/google/callback` (or your custom domain's matching callback). Register that exact URI in the Google OAuth client. The callback and browser APIs share the Hosting origin, so keep the session cookie host-only; do not set a broad cookie domain. A stable `SESSION_SECRET` is required across Cloud Run instances/revisions.
-
-Cloud Run's in-memory analysis jobs are intended for a single instance/worker; a restart can interrupt an active check. Firebase Hosting rewrites also have a 60-second request timeout, so verify the SSE analysis stream stays within that limit. See [Firebase Hosting with Cloud Run](https://firebase.google.com/docs/hosting/cloud-run) for billing, region, ingress, and timeout requirements.
 
 ### API overview
 
