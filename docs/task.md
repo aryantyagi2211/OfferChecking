@@ -219,6 +219,7 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.19 (C) Remove the report-page description and successful persistence status text while retaining storage errors
 - [x] 3.20 (C) Tighten claim-targeted searches and source attribution, separate offer red flags from missing verification, and keep report scoring/advice deterministic
 - [x] 3.21 (C) Broaden genuine Gmail offer allow rules for casual recruiter notes, offer attachments, freelance/contract/trial work, selection and onboarding updates
+- [x] 3.25 (C) Add Firebase Hosting and Cloud Run deployment configs, secret-safe Docker context, and OAuth/Vercel coexistence notes
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -354,6 +355,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [gmail-body-classifier 2026-12-02] Passed cleaned Gmail body text and offer metadata to the batched classifier, required validated `is_offer` output before picker display, and tested HTML cleanup, application receipts, digests, and deterministic fallbacks.
 - [report-engine 2026-12-02] Added claim-specific search terms, evidence-to-claim relevance filters and cited-source-only reports; isolated offer-text red flags, flagged deceptive links, and verified profile fit, three-step advice, report state and Gmail regressions.
 - [gmail-allow-rules 2026-12-02] Expanded Gmail classifier instructions and deterministic allow rules for no-salary offers, attachment cues, freelance/trial work, selection/onboarding, while retaining narrow noise filters and fallback validation.
+- [firebase-deploy 2026-12-03] Added Cloud Run Dockerfile, Firebase Hosting rewrites and project placeholder, excluded local secrets from Docker context, and documented OAuth/session/Vercel deployment notes.
 
 ---
 

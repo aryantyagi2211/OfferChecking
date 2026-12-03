@@ -137,6 +137,17 @@ For Render, use `pip install -r requirements.txt` as the build command and:
 uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 ```
 
+### Firebase Hosting + Google Cloud Run
+
+Firebase Hosting serves `frontend/`; its rewrites send `/api/**`, `/analyze`, `/stream/**`, and `/auth/**` to the `offercheck-api` Cloud Run service in `asia-south1`. The root `Dockerfile` packages the FastAPI app and its static assets for Cloud Run. This deployment is separate from the existing Vercel deployment at `https://offercheck-taupe.vercel.app`; keep each platform's environment variables configured independently.
+
+1. Replace `YOUR_FIREBASE_PROJECT_ID` in `.firebaserc` with your Firebase project ID, or run `firebase use --add`.
+2. Deploy the Cloud Run service from the repository root with the included Dockerfile, service name `offercheck-api`, region `asia-south1`, and one worker. Set a stable `SESSION_SECRET` and provider/OAuth/database settings in Cloud Run environment variables or Secret Manager. Do not copy `.env` or `client_secret.json` into the image.
+3. Run `firebase deploy --only hosting` from the repository root. Firebase Hosting's Cloud Run rewrites require Cloud Run ingress to allow requests from Hosting; the service is publicly invokable, so keep app-level protections and secrets configured.
+4. For Google sign-in/Gmail OAuth, add the deployed Hosting domain as an authorized JavaScript origin and set `GOOGLE_REDIRECT_URI` to `https://YOUR_FIREBASE_PROJECT_ID.web.app/auth/google/callback` (or your custom domain's matching callback). Register that exact URI in the Google OAuth client. The callback and browser APIs share the Hosting origin, so keep the session cookie host-only; do not set a broad cookie domain. A stable `SESSION_SECRET` is required across Cloud Run instances/revisions.
+
+Cloud Run's in-memory analysis jobs are intended for a single instance/worker; a restart can interrupt an active check. Firebase Hosting rewrites also have a 60-second request timeout, so verify the SSE analysis stream stays within that limit. See [Firebase Hosting with Cloud Run](https://firebase.google.com/docs/hosting/cloud-run) for billing, region, ingress, and timeout requirements.
+
 ### API overview
 
 | Endpoint | Purpose |
