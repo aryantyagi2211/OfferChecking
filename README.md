@@ -139,7 +139,7 @@ uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 
 ### Firebase Hosting + Google Cloud Run
 
-Firebase Hosting serves `frontend/`; its rewrites send `/api/**`, `/analyze`, `/stream/**`, and `/auth/**` to the `offercheck-api` Cloud Run service in `asia-south1`. The root `Dockerfile` packages the FastAPI app and its static assets for Cloud Run. This deployment is separate from the existing Vercel deployment at `https://offercheck-taupe.vercel.app`; keep each platform's environment variables configured independently.
+Firebase Hosting serves `frontend/`; its rewrites send `/api/**`, `/analyze`, `/stream/**`, and `/auth/**` to the `offercheck-api` Cloud Run service in `asia-south1`. The root `Dockerfile` packages the FastAPI app and its static assets for Cloud Run. This deployment is separate from the existing Vercel deployment at `https://offerchecks.vercel.app/`; keep each platform's environment variables configured independently.
 
 1. Replace `YOUR_FIREBASE_PROJECT_ID` in `.firebaserc` with your Firebase project ID, or run `firebase use --add`.
 2. Deploy the Cloud Run service from the repository root with the included Dockerfile, service name `offercheck-api`, region `asia-south1`, and one worker. Set a stable `SESSION_SECRET` and provider/OAuth/database settings in Cloud Run environment variables or Secret Manager. Do not copy `.env` or `client_secret.json` into the image.

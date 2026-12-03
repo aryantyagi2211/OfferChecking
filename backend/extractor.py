@@ -13,9 +13,21 @@ else:
     from llm import PROMPTS, gemini_json
 
 logger = logging.getLogger(__name__)
-DEMO_FALLBACKS = json.loads(
-    (Path(__file__).parent / "demo_fallbacks.json").read_text(encoding="utf-8")
-)
+DEMO_FALLBACKS_PATH = Path(__file__).resolve().parent / "demo_fallbacks.json"
+
+
+def _load_demo_fallbacks(path: Path) -> list[dict]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        logger.warning(
+            "Demo fallback data file is unavailable at %s; preset extraction fallbacks are disabled.",
+            path,
+        )
+        return []
+
+
+DEMO_FALLBACKS = _load_demo_fallbacks(DEMO_FALLBACKS_PATH)
 
 
 def demo_fallback_for(text: str) -> dict | None:
