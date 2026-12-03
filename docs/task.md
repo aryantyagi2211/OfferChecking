@@ -222,6 +222,7 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.25 (C) Add Firebase Hosting and Cloud Run deployment configs, secret-safe Docker context, and OAuth/Vercel coexistence notes
 - [x] 3.26 (C) Diagnose the current Vercel invocation failure from repository and live-response evidence without changing source files
 - [x] 3.27 (C) Configure Vercel's FastAPI entrypoint and make startup data paths independent of the working directory
+- [x] 3.28 (C) Keep Firebase Hosting, Cloud Run, Vercel, and active Render deployment configuration documented together
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -360,6 +361,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [firebase-deploy 2026-12-03] Added Cloud Run Dockerfile, Firebase Hosting rewrites and project placeholder, excluded local secrets from Docker context, and documented OAuth/session/Vercel deployment notes.
 - [vercel-runtime-diagnosis 2026-12-03] Confirmed live FUNCTION_INVOCATION_FAILED responses and missing checked-in Vercel entrypoint/config; identified import-time file and ephemeral-secret risks, but deployment logs are unavailable to prove the exact runtime exception.
 - [vercel-entrypoint-fix 2026-12-03] Configured the Vercel FastAPI entrypoint, hardened optional demo fallback loading, confirmed app/static/prompt paths are source-relative, updated the Vercel domain reference, and ran backend/frontend checks.
+- [deployment-configs 2026-12-03] Added Vercel function configuration alongside the tracked Firebase/Cloud Run Docker configs, set the Firebase default project to offercheck-3e689, and documented that Render remains active.
 
 ---
 

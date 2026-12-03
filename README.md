@@ -3,6 +3,8 @@
 **Real-time job, internship & freelance offer verification powered by live You.com evidence.**
 
 **Live App:** [https://offercheck-lfok.onrender.com/](https://offercheck-lfok.onrender.com/)
+
+**Deployment status:** Render remains the active live deployment; Vercel and Firebase Hosting/Cloud Run configs are also maintained in this repository.
 ## The problem
 
 Scams can borrow a real company’s name and look convincing. Candidates face impersonated recruiters, advance-fee traps, WhatsApp/Hinglish pitches, and spoofed email addresses.
@@ -141,7 +143,7 @@ uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 
 Firebase Hosting serves `frontend/`; its rewrites send `/api/**`, `/analyze`, `/stream/**`, and `/auth/**` to the `offercheck-api` Cloud Run service in `asia-south1`. The root `Dockerfile` packages the FastAPI app and its static assets for Cloud Run. This deployment is separate from the existing Vercel deployment at `https://offerchecks.vercel.app/`; keep each platform's environment variables configured independently.
 
-1. Replace `YOUR_FIREBASE_PROJECT_ID` in `.firebaserc` with your Firebase project ID, or run `firebase use --add`.
+1. The default Firebase project is `offercheck-3e689`; run `firebase use --add` if deploying to a different project.
 2. Deploy the Cloud Run service from the repository root with the included Dockerfile, service name `offercheck-api`, region `asia-south1`, and one worker. Set a stable `SESSION_SECRET` and provider/OAuth/database settings in Cloud Run environment variables or Secret Manager. Do not copy `.env` or `client_secret.json` into the image.
 3. Run `firebase deploy --only hosting` from the repository root. Firebase Hosting's Cloud Run rewrites require Cloud Run ingress to allow requests from Hosting; the service is publicly invokable, so keep app-level protections and secrets configured.
 4. For Google sign-in/Gmail OAuth, add the deployed Hosting domain as an authorized JavaScript origin and set `GOOGLE_REDIRECT_URI` to `https://YOUR_FIREBASE_PROJECT_ID.web.app/auth/google/callback` (or your custom domain's matching callback). Register that exact URI in the Google OAuth client. The callback and browser APIs share the Hosting origin, so keep the session cookie host-only; do not set a broad cookie domain. A stable `SESSION_SECRET` is required across Cloud Run instances/revisions.
