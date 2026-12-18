@@ -5,8 +5,8 @@ const OFFER_CHECK_EXTENSION_ID = "mkpacickekcohnkpkjhdihneeaccifpj";
 const REQUEST_TIMEOUT_MS = 180000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_PAGE_TEXT_CHARS = 20000;
+const PAGE_EXTRACTION_TIMEOUT_MS = 90000;
 const ALLOWED_FILE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const OFFER_PAGE_CUE_RE = /\b(?:job offer|offer letter|internship|stipend|salary|ctc|compensation|joining date|start date|recruiter|hiring|freelance role|employment|position|vacancy)\b/i;
 
 const form = document.getElementById("offerForm");
 const inputView = document.getElementById("inputView");
@@ -160,7 +160,8 @@ function extractVisiblePageText(maxChars) {
 
   return {
     text: normalized.slice(0, maxChars),
-    originalLength: normalized.length,
+    title: document.title || "",
+    url: window.location.href,
     truncated: normalized.length > maxChars
   };
 }
@@ -207,6 +208,12 @@ async function readCurrentPage() {
   readPageButton.disabled = true;
   inputErrorMessage.hidden = true;
   setStatus("Reading visible page text…");
+  let timedOut = false;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, PAGE_EXTRACTION_TIMEOUT_MS);
 
   try {
     const tab = await getActiveTab();
@@ -220,23 +227,70 @@ async function readCurrentPage() {
       throw new Error("No readable page text was found. Try selecting the offer or using a screenshot.");
     }
 
-    offerText.value = captured.text;
+    setStatus("OfferCheck is finding the offer section…");
+    const response = await fetch(`${API_BASE}/api/extract-offer`, {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        text: captured.text,
+        title: captured.title,
+        url: captured.url
+      }),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      throw new Error(readErrorBody(await response.text(), response.status));
+    }
+
+    const extraction = await response.json();
+    if (
+      !extraction
+      || typeof extraction !== "object"
+      || typeof extraction.is_offer !== "boolean"
+      || typeof extraction.offer_text !== "string"
+    ) {
+      throw new Error("OfferCheck returned an invalid page-extraction response.");
+    }
+    if (!extraction.is_offer) {
+      readPageButton.classList.remove("is-captured");
+      readPageButton.setAttribute("aria-pressed", "false");
+      const reason = typeof extraction.reason === "string" && extraction.reason.trim()
+        ? extraction.reason.trim()
+        : "No job, internship, or freelance offer found on this page.";
+      setStatus(`${reason} Paste text manually or use Capture screen.`);
+      return;
+    }
+
+    const extractedText = extraction.offer_text.trim();
+    if (!extractedText) {
+      throw new Error("OfferCheck found an offer but returned no offer text.");
+    }
+    offerText.value = extractedText;
     updateCharacterCount();
     readPageButton.classList.add("is-captured");
     readPageButton.setAttribute("aria-pressed", "true");
     const shortened = captured.truncated
-      ? ` (shortened from ${captured.originalLength.toLocaleString()} characters)`
+      ? ` Page text was limited to ${MAX_PAGE_TEXT_CHARS.toLocaleString()} characters.`
       : "";
-    const offerHint = OFFER_PAGE_CUE_RE.test(captured.text)
-      ? ""
-      : " This page may not contain offer details, but you can still edit and submit it.";
-    setStatus(`Captured ${captured.text.length.toLocaleString()} characters from current page${shortened}.${offerHint}`);
+    setStatus(`Offer letter extracted (${extractedText.length.toLocaleString()} characters).${shortened} Review it before checking.`);
   } catch (error) {
     setStatus("Could not read this page.");
-    showInputError(error instanceof Error
+    let message = error instanceof Error
       ? error.message
-      : "Page reading failed. Chrome may block access on this page.");
+      : "Page reading failed. Chrome may block access on this page.";
+    if (error instanceof TypeError) {
+      message = "Could not reach OfferCheck. Check CHROME_EXTENSION_ORIGINS on Render, or paste the text manually.";
+    }
+    if (timedOut) {
+      message = "OfferCheck took too long to extract the offer. Retry, paste the text, or capture the screen.";
+    }
+    showInputError(message);
   } finally {
+    window.clearTimeout(timeoutId);
     readPageButton.disabled = false;
   }
 }

@@ -27,7 +27,7 @@ def test_health_cors_preflight_and_sse_error_are_extension_ready(monkeypatch):
     for marker in ("RENDER", "VERCEL", "K_SERVICE", "DYNO", "RAILWAY_ENVIRONMENT"):
         monkeypatch.delenv(marker, raising=False)
 
-    app_module = importlib.import_module("backend.app")
+    app_module = importlib.reload(importlib.import_module("backend.app"))
 
     async def verify_endpoints():
         transport = httpx.ASGITransport(app=app_module.app)
@@ -54,6 +54,18 @@ def test_health_cors_preflight_and_sse_error_are_extension_ready(monkeypatch):
             assert preflight.status_code == 200
             assert preflight.headers["access-control-allow-origin"] == origin
             assert "POST" in preflight.headers["access-control-allow-methods"]
+
+            extract_preflight = await client.options(
+                "/api/extract-offer",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert extract_preflight.status_code == 200
+            assert extract_preflight.headers["access-control-allow-origin"] == origin
+            assert "POST" in extract_preflight.headers["access-control-allow-methods"]
 
             stream = await client.get("/stream/missing-job", headers={"Origin": origin})
             assert stream.status_code == 200

@@ -30,7 +30,11 @@ if __package__:
         load_gmail_offer_text,
         router as gmail_router,
     )
-    from .gmail_filter import classify_gmail_candidates
+    from .gmail_filter import (
+        NO_PAGE_OFFER_REASON,
+        classify_gmail_candidates,
+        extract_offer_from_page,
+    )
     from .investigator import investigate
     from .llm import (
         NoJobOfferDetected,
@@ -53,7 +57,11 @@ else:
         load_gmail_offer_text,
         router as gmail_router,
     )
-    from gmail_filter import classify_gmail_candidates
+    from gmail_filter import (
+        NO_PAGE_OFFER_REASON,
+        classify_gmail_candidates,
+        extract_offer_from_page,
+    )
     from investigator import investigate
     from llm import (
         NoJobOfferDetected,
@@ -135,10 +143,17 @@ FRONTEND_ROOT = PROJECT_ROOT / "frontend"
 PROFILE_COOKIE_SECURE = any(os.getenv(marker) for marker in HOSTED_RUNTIME_MARKERS)
 STABLE_SESSION_SECRET = bool(os.getenv("SESSION_SECRET", "").strip())
 MAX_ANALYZE_REQUEST_BYTES = 12 * 1024 * 1024
+MAX_EXTRACT_OFFER_REQUEST_BYTES = 96 * 1024
 
 
 class AnalyzeResponse(BaseModel):
     job_id: str
+
+
+class ExtractOfferRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+    url: str = Field(default="", max_length=2_048)
+    title: str = Field(default="", max_length=500)
 
 
 class ProfileEducation(BaseModel):
@@ -185,7 +200,12 @@ class ReportSaveRequest(BaseModel):
 async def identify_browser(request: Request, call_next):
     if request.url.path == "/health":
         return await call_next(request)
-    if request.url.path == "/analyze":
+    if request.url.path in {"/analyze", "/api/extract-offer"}:
+        max_request_bytes = (
+            MAX_ANALYZE_REQUEST_BYTES
+            if request.url.path == "/analyze"
+            else MAX_EXTRACT_OFFER_REQUEST_BYTES
+        )
         content_length = request.headers.get("content-length")
         if content_length:
             try:
@@ -195,10 +215,16 @@ async def identify_browser(request: Request, call_next):
                     status_code=400,
                     content={"detail": "Invalid request content length."},
                 )
-            if request_bytes > MAX_ANALYZE_REQUEST_BYTES:
+            if request_bytes > max_request_bytes:
                 return JSONResponse(
                     status_code=413,
-                    content={"detail": "Analysis request exceeds the 12 MB limit."},
+                    content={
+                        "detail": (
+                            "Analysis request exceeds the 12 MB limit."
+                            if request.url.path == "/analyze"
+                            else "Page extraction request exceeds the 96 KB limit."
+                        )
+                    },
                 )
     authenticated_user = authenticated_user_from_request(request)
     identity = user_storage.user_id_from_cookie(
@@ -227,6 +253,23 @@ async def identify_browser(request: Request, call_next):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/api/extract-offer")
+async def extract_offer_from_page_endpoint(payload: ExtractOfferRequest):
+    if not payload.text.strip():
+        return {
+            "is_offer": False,
+            "offer_text": "",
+            "reason": NO_PAGE_OFFER_REASON,
+        }
+    try:
+        return await extract_offer_from_page(payload.text, payload.url, payload.title)
+    except (httpx.HTTPError, RuntimeError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Offer extraction is temporarily unavailable. Please try again.",
+        ) from error
 
 
 ANALYSIS_JOB_TTL_SECONDS = 15 * 60
