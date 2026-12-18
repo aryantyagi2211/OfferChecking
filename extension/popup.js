@@ -1,0 +1,625 @@
+const API_BASE = "https://offercheck-lfok.onrender.com";
+const PENDING_TEXT_KEY = "offercheckPendingText";
+const PENDING_REPORT_KEY = "offercheckPendingReport";
+const OFFER_CHECK_EXTENSION_ID = "mkpacickekcohnkpkjhdihneeaccifpj";
+const REQUEST_TIMEOUT_MS = 180000;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_PAGE_TEXT_CHARS = 20000;
+const ALLOWED_FILE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+const form = document.getElementById("offerForm");
+const offerText = document.getElementById("offerText");
+const offerFile = document.getElementById("offerFile");
+const imagePreview = document.getElementById("imagePreview");
+const imagePreviewImage = document.getElementById("imagePreviewImage");
+const imagePreviewName = document.getElementById("imagePreviewName");
+const checkButton = document.getElementById("checkButton");
+const statusMessage = document.getElementById("statusMessage");
+const progressPanel = document.getElementById("progressPanel");
+const progressList = document.getElementById("progressList");
+const resultPanel = document.getElementById("resultPanel");
+const errorMessage = document.getElementById("errorMessage");
+const saveReportButton = document.getElementById("saveReportButton");
+const saveStatus = document.getElementById("saveStatus");
+let selectedImage = null;
+let imagePreviewUrl = null;
+let currentReport = null;
+
+function setStatus(message) {
+  statusMessage.textContent = message;
+}
+
+function setBusy(busy) {
+  checkButton.disabled = busy;
+  checkButton.textContent = busy ? "Checking…" : "Check offer";
+}
+
+function clearResult() {
+  currentReport = null;
+  resultPanel.hidden = true;
+  errorMessage.hidden = true;
+  progressPanel.hidden = true;
+  progressList.replaceChildren();
+  saveReportButton.disabled = false;
+  saveReportButton.textContent = "Save";
+  saveStatus.textContent = "";
+  saveStatus.className = "save-status";
+}
+
+function showError(message) {
+  errorMessage.textContent = message;
+  errorMessage.hidden = false;
+}
+
+async function loadSelectedText() {
+  try {
+    const stored = await chrome.storage.session.get(PENDING_TEXT_KEY);
+    const selectedText = stored[PENDING_TEXT_KEY];
+    if (typeof selectedText !== "string" || !selectedText.trim()) return;
+
+    offerText.value = selectedText;
+    await chrome.storage.session.remove(PENDING_TEXT_KEY);
+    setStatus("Selected page text added. Review it, then check the offer.");
+  } catch {
+    setStatus("Paste offer text below, or select page text and use the right-click menu.");
+  }
+}
+
+function extractVisiblePageText(maxChars) {
+  const isVisible = (element) => {
+    const style = window.getComputedStyle(element);
+    return style.display !== "none"
+      && style.visibility !== "hidden"
+      && element.getClientRects().length > 0;
+  };
+  const readText = (element) => (element.innerText || element.textContent || "").trim();
+  const gmailBodies = Array.from(document.querySelectorAll("div.a3s.aiL"))
+    .filter(isVisible)
+    .map(readText)
+    .filter(Boolean);
+  const gmailFallbackBodies = gmailBodies.length
+    ? gmailBodies
+    : Array.from(document.querySelectorAll(".ii.gt"))
+      .filter(isVisible)
+      .map(readText)
+      .filter(Boolean);
+  const contentCandidates = Array.from(document.querySelectorAll("main, article"))
+    .filter(isVisible)
+    .map(readText)
+    .filter(Boolean)
+    .sort((first, second) => second.length - first.length);
+  const pageText = gmailFallbackBodies.length
+    ? gmailFallbackBodies.join("\n\n")
+    : contentCandidates[0] || document.body?.innerText || "";
+  const normalized = pageText
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return {
+    text: normalized.slice(0, maxChars),
+    originalLength: normalized.length,
+    truncated: normalized.length > maxChars
+  };
+}
+
+function isRestrictedPage(url) {
+  return /^(chrome|edge|about|view-source|chrome-extension|devtools):/i.test(url || "");
+}
+
+async function getActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || typeof tab.id !== "number") {
+    throw new Error("Could not find the active browser tab.");
+  }
+  if (isRestrictedPage(tab.url)) {
+    throw new Error("Chrome blocks page capture on this restricted page. Open a regular webpage and try again.");
+  }
+  return tab;
+}
+
+function setSelectedImage(file) {
+  selectedImage = file;
+  if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+  imagePreviewUrl = null;
+
+  if (!file) {
+    imagePreview.hidden = true;
+    imagePreviewImage.removeAttribute("src");
+    imagePreviewName.textContent = "";
+    return;
+  }
+
+  imagePreviewUrl = URL.createObjectURL(file);
+  imagePreviewImage.src = imagePreviewUrl;
+  imagePreviewName.textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} MB`;
+  imagePreview.hidden = false;
+}
+
+async function readCurrentPage() {
+  const button = document.getElementById("readPageButton");
+  button.disabled = true;
+  errorMessage.hidden = true;
+  setStatus("Reading visible page text…");
+
+  try {
+    const tab = await getActiveTab();
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: extractVisiblePageText,
+      args: [MAX_PAGE_TEXT_CHARS]
+    });
+    const captured = result && result.result;
+    if (!captured || typeof captured.text !== "string" || !captured.text.trim()) {
+      throw new Error("No readable page text was found. Try selecting the offer or using a screenshot.");
+    }
+
+    offerText.value = captured.text;
+    const shortened = captured.truncated
+      ? ` (shortened from ${captured.originalLength.toLocaleString()} characters)`
+      : "";
+    setStatus(`Captured ${captured.text.length.toLocaleString()} characters from current page${shortened}.`);
+  } catch (error) {
+    setStatus("Could not read this page.");
+    showError(error instanceof Error
+      ? error.message
+      : "Page reading failed. Chrome may block access on this page.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function imageFileFromDataUrl(dataUrl) {
+  const separator = dataUrl.indexOf(",");
+  if (separator < 0) throw new Error("Chrome returned an invalid screenshot.");
+
+  const binary = atob(dataUrl.slice(separator + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  const blob = new Blob([bytes], { type: "image/png" });
+  return new File([blob], `offercheck-screen-${Date.now()}.png`, {
+    type: "image/png",
+    lastModified: Date.now()
+  });
+}
+
+async function captureCurrentScreen() {
+  const button = document.getElementById("captureScreenButton");
+  button.disabled = true;
+  errorMessage.hidden = true;
+  setStatus("Capturing the visible tab…");
+
+  try {
+    await getActiveTab();
+    const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: "png" });
+    const file = imageFileFromDataUrl(dataUrl);
+    if (file.size > MAX_FILE_BYTES) {
+      throw new Error("This screenshot is over 10 MB. Reduce the page zoom or capture a smaller area.");
+    }
+
+    offerFile.value = "";
+    setSelectedImage(file);
+    setStatus("Screen captured. Review the preview; it will be sent when you check the offer.");
+  } catch (error) {
+    setStatus("Could not capture this screen.");
+    showError(error instanceof Error
+      ? error.message
+      : "Chrome could not capture this tab. Try a regular webpage.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function readErrorBody(text, status) {
+  try {
+    const body = JSON.parse(text);
+    const detail = body.detail || body.message;
+    if (typeof detail === "string" && detail.trim()) return detail;
+  } catch {
+    if (text.trim()) return text.trim().slice(0, 300);
+  }
+  return `OfferCheck returned HTTP ${status}. Please try again.`;
+}
+
+function addProgressStep(event, steps) {
+  const key = String(event.id || event.label || `step-${steps.size}`);
+  let item = steps.get(key);
+  if (!item) {
+    item = document.createElement("li");
+    item.className = "progress-step";
+    steps.set(key, item);
+    progressList.append(item);
+  }
+
+  item.replaceChildren();
+  item.className = `progress-step ${event.status === "done" ? "is-done" : ""} ${event.status === "error" ? "is-error" : ""}`.trim();
+  item.append(document.createTextNode(String(event.label || "Checking offer")));
+  if (event.status === "done") item.append(document.createTextNode(" · done"));
+  if (event.status === "error") item.append(document.createTextNode(" · unavailable"));
+
+  if (typeof event.query === "string" && event.query.trim()) {
+    const query = document.createElement("span");
+    query.className = "progress-query";
+    query.textContent = event.query;
+    item.append(query);
+  }
+
+  progressPanel.hidden = false;
+}
+
+function verdictDetails(verdict) {
+  if (verdict === "HIGH_RISK") return { label: "High Risk", className: "high-risk" };
+  if (verdict === "NO_RED_FLAGS_FOUND") {
+    return { label: "No Red Flags Found", className: "no-red-flags" };
+  }
+  return { label: "Could Not Confirm", className: "" };
+}
+
+function renderList(list, items, renderItem) {
+  list.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "None returned.";
+    list.append(empty);
+    return;
+  }
+  for (const item of items) list.append(renderItem(item));
+}
+
+function reportId() {
+  return window.crypto && typeof window.crypto.randomUUID === "function"
+    ? window.crypto.randomUUID()
+    : `extension-report-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function renderReport(report) {
+  currentReport = {
+    ...report,
+    report_id: report.report_id || reportId(),
+    created_at: report.created_at || new Date().toISOString()
+  };
+  report = currentReport;
+  const verdict = verdictDetails(report.verdict_level);
+  const badge = document.getElementById("verdictBadge");
+  badge.className = `verdict-badge ${verdict.className}`.trim();
+  badge.textContent = verdict.label;
+  document.getElementById("resultHeadline").textContent =
+    typeof report.headline === "string" ? report.headline : "Offer check complete";
+  document.getElementById("resultSummary").textContent =
+    typeof report.summary === "string" ? report.summary : "";
+
+  const riskSignals = Array.isArray(report.red_flags)
+    ? report.red_flags.filter((item) => typeof item === "string" && item.trim())
+    : [];
+  renderList(document.getElementById("riskSignals"), riskSignals, (signal) => {
+    const item = document.createElement("li");
+    item.className = "risk-signal";
+    item.textContent = signal;
+    return item;
+  });
+
+  const claims = Array.isArray(report.claims) ? report.claims : [];
+  renderList(document.getElementById("claimsList"), claims, (claim) => {
+    const item = document.createElement("li");
+    item.className = "claim-item";
+    const status = document.createElement("span");
+    status.className = `claim-status ${String(claim.status || "").toLowerCase()}`;
+    status.textContent = claim.status === "SUPPORTED"
+      ? "Supported"
+      : claim.status === "CONTRADICTED"
+        ? "Contradicted"
+        : "Could not confirm";
+    item.append(status, document.createTextNode(String(claim.text || claim.reason || "")));
+    return item;
+  });
+
+  const sources = Array.isArray(report.sources) ? report.sources : [];
+  renderList(document.getElementById("sourcesList"), sources, (source) => {
+    const item = document.createElement("li");
+    const title = String(source.title || source.domain || source.url || "Source");
+    try {
+      const url = new URL(source.url);
+      if (!["https:", "http:"].includes(url.protocol)) throw new Error("Unsupported source protocol");
+      const link = document.createElement("a");
+      link.className = "source-link";
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = title;
+      item.append(link);
+    } catch {
+      item.textContent = title;
+    }
+    if (typeof source.snippet === "string" && source.snippet.trim()) {
+      const snippet = document.createElement("p");
+      snippet.textContent = source.snippet;
+      item.append(snippet);
+    }
+    return item;
+  });
+
+  const renderTextItem = (value) => {
+    const item = document.createElement("li");
+    item.textContent = String(value);
+    return item;
+  };
+  renderList(
+    document.getElementById("cantVerifyList"),
+    Array.isArray(report.cant_verify) ? report.cant_verify : [],
+    renderTextItem
+  );
+  renderList(
+    document.getElementById("nextStepsList"),
+    Array.isArray(report.do_this) ? report.do_this : [],
+    renderTextItem
+  );
+  renderList(
+    document.getElementById("questionsList"),
+    Array.isArray(report.ask_them) ? report.ask_them : [],
+    renderTextItem
+  );
+  const relevanceScore = document.getElementById("relevanceScore");
+  relevanceScore.hidden = !Number.isInteger(report.relevance_score);
+  relevanceScore.textContent = Number.isInteger(report.relevance_score)
+    ? `Profile relevance: ${report.relevance_score}/100${report.relevance_summary ? ` · ${report.relevance_summary}` : ""}`
+    : "";
+  document.getElementById("rawReport").textContent = JSON.stringify(report, null, 2);
+  saveReportButton.disabled = false;
+  saveReportButton.textContent = "Save";
+  saveStatus.textContent = "";
+  saveStatus.className = "save-status";
+
+  document.getElementById("notGuarantee").hidden =
+    report.verdict_level !== "NO_RED_FLAGS_FOUND";
+  resultPanel.hidden = false;
+  resultPanel.scrollIntoView({ block: "nearest" });
+}
+
+function setSaveStatus(message, kind = "") {
+  saveStatus.textContent = message;
+  saveStatus.className = `save-status ${kind}`.trim();
+}
+
+async function saveReport() {
+  if (!currentReport) return;
+
+  saveReportButton.disabled = true;
+  saveReportButton.textContent = "Saving…";
+  setSaveStatus("Checking your OfferCheck sign-in…");
+  try {
+    const authResponse = await fetch(`${API_BASE}/api/auth/me`, {
+      credentials: "include",
+      headers: { Accept: "application/json" }
+    });
+    if (!authResponse.ok) {
+      throw new Error(`Sign-in check returned HTTP ${authResponse.status}.`);
+    }
+
+    const auth = await authResponse.json();
+    if (!auth.authenticated) {
+      const pendingReport = {
+        id: currentReport.report_id,
+        report: currentReport,
+        saved: true,
+        created_at: currentReport.created_at,
+        timestamp: new Date().toISOString()
+      };
+      await chrome.storage.local.set({ [PENDING_REPORT_KEY]: pendingReport });
+      await chrome.tabs.create({ url: `${API_BASE}/#offercheck-import` });
+      saveReportButton.textContent = "Continue on OfferCheck";
+      setSaveStatus("Sign in in the OfferCheck tab to finish saving this report.");
+      return;
+    }
+
+    const response = await fetch(
+      `${API_BASE}/api/reports/${encodeURIComponent(currentReport.report_id)}/save`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          saved: true,
+          report: currentReport,
+          created_at: currentReport.created_at
+        })
+      }
+    );
+    if (!response.ok) {
+      throw new Error(`Saving the report returned HTTP ${response.status}.`);
+    }
+    const result = await response.json();
+    if (result.saved !== true || result.stored !== true) {
+      throw new Error("OfferCheck account storage is unavailable. Please try again later.");
+    }
+
+    saveReportButton.textContent = "Saved to OfferCheck";
+    setSaveStatus("Saved to your account. Find it in History and Saved.", "is-success");
+  } catch (error) {
+    saveReportButton.disabled = false;
+    saveReportButton.textContent = "Save";
+    const message = error instanceof TypeError
+      ? "Could not connect to OfferCheck. Check CHROME_EXTENSION_ORIGINS on Render and sign in again if needed."
+      : error instanceof Error
+        ? error.message
+        : "Could not save this report. Please try again.";
+    setSaveStatus(message, "is-error");
+  }
+}
+
+function parseSseFrame(frame, onEvent) {
+  const data = frame
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).replace(/^ /, ""))
+    .join("\n");
+  if (!data) return;
+  onEvent(JSON.parse(data));
+}
+
+async function consumeSse(response, onEvent) {
+  if (!response.body) throw new Error("The live results stream was empty. Please retry.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        parseSseFrame(buffer.slice(0, boundary), onEvent);
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) parseSseFrame(buffer, onEvent);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function networkErrorMessage(error, timedOut) {
+  if (timedOut) {
+    return "Render took more than 3 minutes to respond. It may still be waking up; wait a moment and retry.";
+  }
+  if (error instanceof TypeError) {
+    return "Could not reach Render. Check your connection and confirm this extension ID is allowed in Render's CHROME_EXTENSION_ORIGINS setting.";
+  }
+  return error instanceof Error ? error.message : "The analysis could not be completed. Please retry.";
+}
+
+async function analyzeOffer() {
+  const text = offerText.value.trim();
+  const file = selectedImage;
+  if (!text && !file) {
+    showError("Paste offer text or choose a screenshot first.");
+    offerText.focus();
+    return;
+  }
+  if (file && !ALLOWED_FILE_TYPES.has(file.type)) {
+    showError("Choose a PNG, JPEG or WebP screenshot.");
+    return;
+  }
+  if (file && file.size > MAX_FILE_BYTES) {
+    showError("The screenshot must be 10 MB or smaller.");
+    return;
+  }
+
+  clearResult();
+  setBusy(true);
+  setStatus("Connecting to OfferCheck. Render may be waking up; this can take a few minutes.");
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  try {
+    const body = new FormData();
+    body.append("text", text);
+    body.append("language", "simple_english");
+    if (file) body.append("file", file);
+
+    const startResponse = await fetch(`${API_BASE}/analyze`, {
+      method: "POST",
+      body,
+      credentials: "omit",
+      signal: controller.signal
+    });
+    if (!startResponse.ok) {
+      const responseText = await startResponse.text();
+      throw new Error(readErrorBody(responseText, startResponse.status));
+    }
+
+    const job = await startResponse.json();
+    if (typeof job.job_id !== "string" || !job.job_id) {
+      throw new Error("OfferCheck did not return an analysis job. Please retry.");
+    }
+
+    setStatus("Analysis started. Gathering live evidence…");
+    const streamResponse = await fetch(`${API_BASE}/stream/${encodeURIComponent(job.job_id)}`, {
+      method: "GET",
+      credentials: "omit",
+      headers: { Accept: "text/event-stream" },
+      signal: controller.signal
+    });
+    if (!streamResponse.ok) {
+      const responseText = await streamResponse.text();
+      throw new Error(readErrorBody(responseText, streamResponse.status));
+    }
+
+    let receivedReport = false;
+    const steps = new Map();
+    await consumeSse(streamResponse, (event) => {
+      if (event.type === "step") {
+        addProgressStep(event, steps);
+      } else if (event.type === "error") {
+        throw new Error(String(event.message || "OfferCheck could not finish this analysis."));
+      } else if (event.type === "report") {
+        const report = { ...event };
+        delete report.type;
+        renderReport(report);
+        receivedReport = true;
+        setStatus("Analysis complete.");
+      }
+    });
+    if (!receivedReport) throw new Error("The live stream ended before a report arrived. Please retry.");
+  } catch (error) {
+    showError(networkErrorMessage(error, timedOut));
+    setStatus("Analysis did not complete.");
+  } finally {
+    window.clearTimeout(timeoutId);
+    setBusy(false);
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void analyzeOffer();
+});
+
+document.getElementById("readPageButton").addEventListener("click", () => {
+  void readCurrentPage();
+});
+
+document.getElementById("captureScreenButton").addEventListener("click", () => {
+  void captureCurrentScreen();
+});
+
+offerFile.addEventListener("change", () => {
+  const file = offerFile.files && offerFile.files[0];
+  setSelectedImage(file || null);
+  if (file) {
+    errorMessage.hidden = true;
+    setStatus("Screenshot selected. It will be sent when you check the offer.");
+  }
+});
+
+document.getElementById("removeImageButton").addEventListener("click", () => {
+  offerFile.value = "";
+  setSelectedImage(null);
+  setStatus("Screenshot removed.");
+});
+
+saveReportButton.addEventListener("click", () => {
+  void saveReport();
+});
+
+document.getElementById("openOfferCheck").addEventListener("click", () => {
+  chrome.tabs.create({ url: `${API_BASE}/` });
+});
+
+window.addEventListener("pagehide", () => {
+  if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+});
+
+void loadSelectedText();

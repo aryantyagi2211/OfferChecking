@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "OfferCheck",
+  "version": "1.0.0",
+  "description": "Check job offers against live web evidence with OfferCheck.",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://offercheck-lfok.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Check an offer with OfferCheck",
+    "default_popup": "popup.html"
+  },
+  "externally_connectable": {
+    "matches": [
+      "https://offercheck-lfok.onrender.com/*"
+    ]
+  }
+}

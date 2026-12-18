@@ -12,6 +12,16 @@ LEGACY_GMAIL_COOKIE = "offercheck_gmail_session"
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 
+def auth_cookie_samesite(secure: bool) -> str:
+    if secure and any(
+        origin.strip().startswith("chrome-extension://")
+        and len(origin.strip().removeprefix("chrome-extension://").rstrip("/")) > 0
+        for origin in os.getenv("CHROME_EXTENSION_ORIGINS", "").split(",")
+    ):
+        return "none"
+    return "lax"
+
+
 @dataclass
 class SessionState:
     access_token: str | None = None

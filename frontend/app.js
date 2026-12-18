@@ -35,6 +35,9 @@ let authReturnMessage = "";
 let savePromptReturnFocus = null;
 const PROFILE_STORAGE_KEY = "offercheck-profile-v1";
 const REPORTS_STORAGE_KEY = "offercheck-reports-v1";
+const EXTENSION_PENDING_REPORT_KEY = "offercheck-extension-pending-report-v1";
+const OFFER_CHECK_EXTENSION_ID = "mkpacickekcohnkpkjhdihneeaccifpj";
+const EXTENSION_IMPORT_HASH = "#offercheck-import";
 const PROFILE_ENTRY_CONFIG = {
   education: {
     containerId: "profileEducationEntries",
@@ -100,6 +103,147 @@ if (gmailErrorCode) {
 
 function localStorageKey(key) {
   return currentAuthUser ? `${key}:${encodeURIComponent(currentAuthUser.id)}` : key;
+}
+
+function sendOfferCheckExtensionMessage(message) {
+  return new Promise((resolve, reject) => {
+    const runtime = window.chrome && window.chrome.runtime;
+    if (!runtime || typeof runtime.sendMessage !== "function") {
+      reject(new Error("OfferCheck extension messaging is unavailable."));
+      return;
+    }
+
+    runtime.sendMessage(OFFER_CHECK_EXTENSION_ID, message, response => {
+      const error = runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+      } else if (response && response.error) {
+        reject(new Error(response.error));
+      } else {
+        resolve(response || {});
+      }
+    });
+  });
+}
+
+async function importExtensionReportHandoff() {
+  if (window.location.hash !== EXTENSION_IMPORT_HASH) return false;
+  window.history.replaceState(
+    {},
+    "",
+    `${window.location.pathname}${window.location.search}`
+  );
+
+  try {
+    const response = await sendOfferCheckExtensionMessage({
+      type: "offercheck.getPendingReport"
+    });
+    const pending = response.pendingReport;
+    if (
+      !pending
+      || typeof pending.id !== "string"
+      || !pending.id
+      || !pending.report
+      || typeof pending.report !== "object"
+      || !pending.report.verdict_level
+    ) {
+      throw new Error("The extension did not provide a complete report.");
+    }
+
+    const createdAt = pending.created_at || pending.report.created_at || new Date().toISOString();
+    const report = {
+      ...pending.report,
+      report_id: pending.id,
+      created_at: createdAt
+    };
+    localStorage.setItem(EXTENSION_PENDING_REPORT_KEY, JSON.stringify({
+      id: pending.id,
+      report,
+      saved: true,
+      created_at: createdAt,
+      timestamp: pending.timestamp || new Date().toISOString()
+    }));
+    authReturnMessage = "Extension report received. Sign in to save it to History and Saved.";
+    return true;
+  } catch (error) {
+    authReturnMessage = "Could not import the extension report. Keep the extension installed and retry Save.";
+    console.warn("Could not import the pending extension report.", error);
+    return false;
+  }
+}
+
+function readPendingExtensionReport() {
+  try {
+    const pending = JSON.parse(localStorage.getItem(EXTENSION_PENDING_REPORT_KEY) || "null");
+    return pending && typeof pending.id === "string" && pending.report
+      ? pending
+      : null;
+  } catch (error) {
+    console.warn("Could not read the pending extension report.", error);
+    return null;
+  }
+}
+
+async function savePendingExtensionReportIfAuthenticated() {
+  const pending = readPendingExtensionReport();
+  if (!pending) return;
+
+  if (!currentAuthUser) {
+    document.getElementById("authStatus").textContent =
+      "Sign in to save the extension report to History and Saved.";
+    document.getElementById("authStatus").classList.remove("hidden");
+    openSaveLoginPrompt();
+    return;
+  }
+
+  const authStatus = document.getElementById("authStatus");
+  authStatus.textContent = "Adding the extension report to your account…";
+  authStatus.classList.remove("hidden");
+  try {
+    const response = await fetch(`/api/reports/${encodeURIComponent(pending.id)}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        saved: true,
+        report: pending.report,
+        created_at: pending.created_at
+      })
+    });
+    if (!response.ok) {
+      throw new Error(`Saving the imported report returned HTTP ${response.status}.`);
+    }
+    const result = await response.json();
+    if (result.saved !== true || result.stored !== true) {
+      throw new Error("Account report storage is unavailable.");
+    }
+
+    const record = {
+      id: pending.id,
+      report: pending.report,
+      saved: true,
+      created_at: pending.created_at
+    };
+    writeLocalReports([
+      record,
+      ...readLocalReports().filter(item => item.id !== pending.id)
+    ]);
+    localStorage.removeItem(EXTENSION_PENDING_REPORT_KEY);
+    try {
+      await sendOfferCheckExtensionMessage({
+        type: "offercheck.clearPendingReport",
+        reportId: pending.id
+      });
+    } catch (error) {
+      console.warn("The report was saved, but extension handoff cleanup failed.", error);
+    }
+    await Promise.all([loadReportLists(false), loadReportLists(true)]);
+    authStatus.textContent = "Saved to OfferCheck. You can find the report in History and Saved.";
+    authStatus.classList.remove("hidden");
+  } catch (error) {
+    authStatus.textContent = "Could not save the extension report. Check account storage and try again.";
+    authStatus.classList.remove("hidden");
+    console.warn("Could not save the imported extension report.", error);
+  }
 }
 
 function updateAuthUi(data = {}) {
@@ -1742,9 +1886,11 @@ document.querySelectorAll(".google-prompt-button").forEach(button => {
   button.addEventListener("click", loginWithGoogle);
 });
 async function initializeWorkspace() {
+  await importExtensionReportHandoff();
   await refreshAuthState();
   await loadProfile();
   await loadReportLists(false);
+  await savePendingExtensionReportIfAuthenticated();
 }
 initializeWorkspace();
 

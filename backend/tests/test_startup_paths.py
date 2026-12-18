@@ -3,8 +3,12 @@ import importlib
 import logging
 
 import httpx
+from starlette.requests import Request
+from starlette.responses import Response
 
+from backend import gmail_oauth
 from backend.extractor import _load_demo_fallbacks
+from backend.session_auth import auth_cookie_samesite
 
 
 def test_missing_demo_fallback_file_disables_only_preset_fallbacks(tmp_path, caplog):
@@ -18,7 +22,8 @@ def test_missing_demo_fallback_file_disables_only_preset_fallbacks(tmp_path, cap
 
 def test_health_cors_preflight_and_sse_error_are_extension_ready(monkeypatch):
     monkeypatch.setenv("SESSION_SECRET", "test-session-secret")
-    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", "chrome-extension://testextensionid")
+    extension_origin = "chrome-extension://mkpacickekcohnkpkjhdihneeaccifpj"
+    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", extension_origin)
     for marker in ("RENDER", "VERCEL", "K_SERVICE", "DYNO", "RAILWAY_ENVIRONMENT"):
         monkeypatch.delenv(marker, raising=False)
 
@@ -30,7 +35,7 @@ def test_health_cors_preflight_and_sse_error_are_extension_ready(monkeypatch):
             transport=transport,
             base_url="http://testserver",
         ) as client:
-            origin = "chrome-extension://testextensionid"
+            origin = extension_origin
             health = await client.get("/health", headers={"Origin": origin})
             assert health.status_code == 200
             assert health.json() == {"status": "ok"}
@@ -59,3 +64,59 @@ def test_health_cors_preflight_and_sse_error_are_extension_ready(monkeypatch):
             assert stream.headers["access-control-allow-origin"] == origin
 
     asyncio.run(verify_endpoints())
+
+
+def test_extension_auth_cookies_use_none_only_when_explicitly_configured(monkeypatch):
+    extension_origin = "chrome-extension://mkpacickekcohnkpkjhdihneeaccifpj"
+    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", extension_origin)
+    assert auth_cookie_samesite(secure=True) == "none"
+    assert auth_cookie_samesite(secure=False) == "lax"
+
+    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", "https://offercheck-lfok.onrender.com")
+    assert auth_cookie_samesite(secure=True) == "lax"
+
+    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", extension_origin)
+    monkeypatch.setenv("SESSION_SECRET", "test-extension-session-secret")
+    monkeypatch.setenv("RENDER", "true")
+    response = Response()
+    session = gmail_oauth.GmailSession(user_id="extension-test-user")
+    gmail_oauth._set_session_cookie(
+        response,
+        session,
+        "https://offercheck-lfok.onrender.com/auth/google/callback",
+    )
+    cookie_header = response.headers["set-cookie"].lower()
+    assert "samesite=none" in cookie_header
+    assert "secure" in cookie_header
+
+
+def test_identity_cookie_supports_configured_extension_origin(monkeypatch):
+    extension_origin = "chrome-extension://mkpacickekcohnkpkjhdihneeaccifpj"
+    monkeypatch.setenv("CHROME_EXTENSION_ORIGINS", extension_origin)
+    monkeypatch.setenv("SESSION_SECRET", "test-extension-session-secret")
+    monkeypatch.setenv("RENDER", "true")
+    app_module = importlib.import_module("backend.app")
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/auth/me",
+        "raw_path": b"/api/auth/me",
+        "query_string": b"",
+        "headers": [(b"host", b"offercheck-lfok.onrender.com")],
+        "server": ("offercheck-lfok.onrender.com", 443),
+        "client": ("127.0.0.1", 12345),
+        "http_version": "1.1",
+    }
+
+    async def verify_cookie():
+        async def continue_request(request):
+            return Response()
+
+        response = await app_module.identify_browser(Request(scope), continue_request)
+        return response.headers["set-cookie"].lower()
+
+    cookie_header = asyncio.run(verify_cookie())
+    assert "offercheck_user=" in cookie_header
+    assert "samesite=none" in cookie_header
+    assert "secure" in cookie_header

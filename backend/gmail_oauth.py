@@ -31,6 +31,7 @@ if __package__:
         SESSION_COOKIE,
         SESSION_TTL_SECONDS,
         SessionState as GmailSession,
+        auth_cookie_samesite,
         decode_session,
         encode_session,
     )
@@ -46,6 +47,7 @@ else:
         SESSION_COOKIE,
         SESSION_TTL_SECONDS,
         SessionState as GmailSession,
+        auth_cookie_samesite,
         decode_session,
         encode_session,
     )
@@ -292,34 +294,37 @@ def _cookie_is_secure(redirect_uri: str = "") -> bool:
 def _set_session_cookie(response: Response, session: GmailSession, redirect_uri: str) -> str:
     session_cookie = _encode_session_cookie(session)
     sessions[session_cookie] = session
+    secure = _cookie_is_secure(redirect_uri)
+    samesite = auth_cookie_samesite(secure)
     response.set_cookie(
         SESSION_COOKIE,
         session_cookie,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
-        secure=_cookie_is_secure(redirect_uri),
-        samesite="lax",
+        secure=secure,
+        samesite=samesite,
         path="/",
     )
     response.delete_cookie(
         LEGACY_GMAIL_COOKIE,
         path="/",
         httponly=True,
-        secure=_cookie_is_secure(redirect_uri),
-        samesite="lax",
+        secure=secure,
+        samesite=samesite,
     )
     return session_cookie
 
 
 def clear_session_cookies(response: Response, redirect_uri: str = "") -> None:
     secure = _cookie_is_secure(redirect_uri)
+    samesite = auth_cookie_samesite(secure)
     for cookie_name in (SESSION_COOKIE, LEGACY_GMAIL_COOKIE):
         response.delete_cookie(
             cookie_name,
             path="/",
             httponly=True,
             secure=secure,
-            samesite="lax",
+            samesite=samesite,
         )
 
 

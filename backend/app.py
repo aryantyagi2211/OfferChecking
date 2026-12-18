@@ -39,6 +39,7 @@ if __package__:
     from .report import compose_report, dynamic_actions, red_flag_details
     from .relevance import score_relevance
     from .rule_engine import build_findings
+    from .session_auth import auth_cookie_samesite
     from . import user_storage
 else:
     from evidence import process_evidence
@@ -59,6 +60,7 @@ else:
     from report import compose_report, dynamic_actions, red_flag_details
     from relevance import score_relevance
     from rule_engine import build_findings
+    from session_auth import auth_cookie_samesite
     import user_storage
 
 
@@ -200,13 +202,14 @@ async def identify_browser(request: Request, call_next):
     request.state.user_id = authenticated_user["id"] if authenticated_user else identity
     response = await call_next(request)
     if cookie_value:
+        secure = PROFILE_COOKIE_SECURE or request.url.scheme == "https"
         response.set_cookie(
             user_storage.IDENTITY_COOKIE,
             cookie_value,
             max_age=user_storage.USER_ID_TTL_SECONDS,
             httponly=True,
-            secure=PROFILE_COOKIE_SECURE or request.url.scheme == "https",
-            samesite="lax",
+            secure=secure,
+            samesite=auth_cookie_samesite(secure),
             path="/",
         )
     return response
