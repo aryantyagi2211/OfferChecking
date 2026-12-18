@@ -138,7 +138,7 @@ button { cursor: pointer; }
   border-radius: 12px;
   background: #ffffff;
   border: 1px solid rgba(196, 197, 215, 0.35);
-  border-left: 4px solid #e11d48;
+  border-left: 4px solid #fca5a5;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
   padding: 24px;
   display: flex;
@@ -147,12 +147,12 @@ button { cursor: pointer; }
   gap: 16px;
 }
 .verdict-card.unverified {
-  border-left-color: #f59e0b;
+  border-left-color: #fcd34d;
   background: #fffbeb;
 }
 .verdict-card.no-red-flags {
-  border-left-color: #3b82f6;
-  background: #eff6ff;
+  border-left-color: #86efac;
+  background: #ecfdf5;
 }
 .verdict-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .badge {
@@ -165,20 +165,23 @@ button { cursor: pointer; }
   letter-spacing: .04em;
   font-weight: 700;
   text-transform: uppercase;
-  border: 1px solid #fecdd3;
+  border: 1px solid #fca5a5;
   color: #b91c1c;
   background: #fef2f2;
+  text-transform: none;
 }
 .badge.unverified {
-  border-color: #fde68a;
+  border-color: #fcd34d;
   color: #b45309;
   background: #fffbeb;
 }
 .badge.no-red-flags {
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-  background: #eff6ff;
+  border-color: #86efac;
+  color: #15803d;
+  background: #dcfce7;
 }
+.report-history-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.report-history-meta .badge { padding: 3px 9px; font-size: 10px; }
 .source-count {
   display: inline-flex;
   align-items: center;
@@ -196,10 +199,10 @@ button { cursor: pointer; }
   line-height: 1.2;
   letter-spacing: -0.02em;
   font-weight: 700;
-  color: #be123c;
+  color: #b91c1c;
 }
 .verdict-card.unverified h2 { color: #b45309; }
-.verdict-card.no-red-flags h2 { color: #1d4ed8; }
+.verdict-card.no-red-flags h2 { color: #15803d; }
 .verdict-card p { margin: 0; color: #0b1c30; font-size: 14px; line-height: 1.6; }
 .not-guarantee { display: block; color: #434655; font-size: 12px; margin-top: 8px; font-weight: 500; }
 .verdict-actions {
@@ -217,16 +220,16 @@ button { cursor: pointer; }
   padding: 9px 16px;
   border-radius: 8px;
   border: 0;
-  background: #e11d48;
+  background: #b91c1c;
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
 }
-.verdict-card.unverified .verdict-actions .primary-button { background: #d97706; }
-.verdict-card.no-red-flags .verdict-actions .primary-button { background: #3b82f6; }
+.verdict-card.unverified .verdict-actions .primary-button { background: #b45309; }
+.verdict-card.no-red-flags .verdict-actions .primary-button { background: #15803d; }
 .red-flag-summary {
   margin-top: 12px;
-  border: 1px solid #fecaca;
+  border: 1px solid #fca5a5;
   border-radius: 8px;
   background: #fff7f7;
   color: #991b1b;

@@ -54,8 +54,8 @@ Owners: A = Aryan, C = Claude, G = Gemini.
 - Live progress: Server-Sent Events (shows search steps and exact queries in UI).
 - LLM: one provider, models split by step (see section 5). Needs vision for screenshots. Whichever API key Aryan has (Claude or Gemini).
 - Search: You.com API (confirm endpoint and params in docs, do not guess).
-- Frontend: DECIDED: plain HTML/CSS/JS, no build step, served as static files by FastAPI (one deploy, easy for any AI to edit). Single page. Mobile first. At 900px+ split view: left = offer + highlighted claims, right = claim ledger with citations. Top = verdict badge. UI details: docs/ui_image_prompts.md.
-- Deploy: Render is the current hosted deployment. Local demo is the fallback; alternate hosting configs are not maintained in this repository.
+- Frontend: DECIDED: plain HTML/CSS/JS, no build step, served as static files by FastAPI. Single page. Mobile first. At 900px+ split view: left = offer + highlighted claims, right = claim ledger with citations. Top = verdict badge. UI details: docs/ui_image_prompts.md.
+- Deploy: Render is the current hosted deployment. Local demo is the fallback; no Firebase, Cloud Run, or serverless deployment configs are maintained in this repository.
 
 ### Repo layout (project folder: `offerchecker`)
 ```
@@ -219,13 +219,20 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.20 (C) Tighten claim-targeted searches and source attribution, separate offer red flags from missing verification, and keep report scoring/advice deterministic
 - [x] 3.21 (C) Broaden genuine Gmail offer allow rules for casual recruiter notes, offer attachments, freelance/contract/trial work, selection and onboarding updates
 - [x] 3.22 (C) Organize backend tests under `backend/tests/` and add pytest end-to-end coverage for Gmail, report, saved-state, and frontend SSE flows
+- [x] 3.23 (C) Add a capped live benchmark script for the existing labeled offer fixtures and document measured scope/limitations
+- [x] 3.24 (C) Expand the benchmark to 30 labeled synthetic cases and attempt live-evidence/evidence-off evaluation under the approved provider-call cap; record partial-run failures
 - [x] 3.25 (C) Add alternate hosting/container configs and document OAuth, secrets, and deployment coexistence
 - [x] 3.26 (C) Diagnose a hosted Python runtime failure from repository and live-response evidence without changing source files
 - [x] 3.27 (C) Configure an explicit Python ASGI entrypoint and make startup data paths independent of the working directory
 - [x] 3.28 (C) Document deployment configuration alongside the active Render setup
 - [x] 3.29 (C) Remove alternate hosting/container configs while retaining Render setup
-- [x] 3.30 (C) Ignore local benchmarks and screenshots, and remove the empty design-mockup directory
+- [x] 3.30 (C) Ignore local benchmarks and screenshots, and remove the empty UI mockups directory
 - [x] 3.31 (C) Add a health endpoint, explicit hosted session secret, extension CORS, and clear process-local SSE job failures
+- [x] 3.32 (C) Ignore the assets directory and push the extension-readiness fixes to origin/main
+- [x] 3.33 (C) Build a Manifest V3 OfferCheck extension for selected text, pasted offers, screenshots, and live SSE reports
+- [x] 3.34 (C) Add active-page text capture and visible-tab screenshot capture with a removable upload preview
+- [x] 3.35 (C) Add in-popup report saving, sign-in handoff import, and extension-compatible secure auth cookies
+- [x] 3.36 (C) Normalize legacy verdict labels across web and extension displays, and polish the extension popup
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -337,7 +344,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [persistence-sync 2026-11-30] Made configured Postgres reports authoritative over browser cache, returned full report payloads, added saved_at migration/storage, and verified account-scoped sync tests. Live Supabase connection check returned a sanitized connection failure.
 - [persistence-sync-check 2026-11-30] Attempted a temporary saved-report write/read across two independent API clients; Supabase report creation returned HTTP 503, so live cross-browser sync could not be confirmed.
 - [persistence-sync-retest 2026-11-30] Supabase profile API reported Postgres/remote persistence enabled; separate clients read the same temporary saved report and full payload, then the test row was deleted.
-- [deployed-sync-diagnosis 2026-11-30] Confirmed account-scoped Postgres persistence is implemented; live Render profile/reports return 503 from Postgres access, while an alternate serverless deployment returned 500. Deployment environment/configuration must be repaired; no Gmail/Supabase Auth change is needed.
+- [deployed-sync-diagnosis 2026-11-30] Confirmed account-scoped Postgres persistence is implemented; live Render profile/reports returned 503 from Postgres access, while an alternate serverless deployment returned 500. Deployment environment/configuration must be repaired; no Gmail/Supabase Auth change is needed.
 - [deployment-env-recheck 2026-11-30] Local profile/report APIs now return 200 with Postgres persistence enabled; Render still returns 503 for those endpoints while Google OAuth is configured. No local secret values were read or changed.
 - [screenshots 2026-11-30] Captured 13 desktop screenshots of the deployed app's home, report, profile, history, saved reports, sources drawer, How it Works, upload, and Gmail views; removed the temporary guest report afterward.
 - [stitch-ui 2026-11-30] Updated frontend/ (index.html, styles.css, app.js) to align with Google Stitch design tokens, compact Check offer CTA, and distinct UNVERIFIED/EVIDENCE FOUND/HIGH RISK verdict styling; committed and pushed frontend-only changes (cb5a251).
@@ -362,13 +369,22 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [report-engine 2026-12-02] Added claim-specific search terms, evidence-to-claim relevance filters and cited-source-only reports; isolated offer-text red flags, flagged deceptive links, and verified profile fit, three-step advice, report state and Gmail regressions.
 - [gmail-allow-rules 2026-12-02] Expanded Gmail classifier instructions and deterministic allow rules for no-salary offers, attachment cues, freelance/trial work, selection/onboarding, while retaining narrow noise filters and fallback validation.
 - [test-suite 2026-12-02] Moved backend test scripts into `backend/tests/`, added pytest orchestration and frontend save/unsave/SSE regressions, and expanded remote saved-report coverage to all verdicts.
+- [benchmark 2026-12-03] Added a 40-call-capped live benchmark; ran four synthetic labeled fixtures (3/4 exact verdicts, 1.75 average distinct cited URLs, 6.106s median / 28.441s p95; 25 total calls including Groq fallback).
+- [benchmark-30 2026-12-03] Added 30 labeled synthetic cases and evidence-OFF mode; capped run used 283/360 provider calls, completed evidence-on for 25/30, and evidence-OFF returned no complete cases after provider connection failures.
 - [firebase-deploy 2026-12-03] Added alternate container/hosting configs, excluded local secrets from Docker context, and documented OAuth/session deployment notes; configs were later removed.
+- [cloud-setup 2026-12-03] Selected offercheck-3e689 in gcloud and Firebase CLI; API enablement and enabled-service verification are blocked because the project has no active billing account.
 - [hosted-runtime-diagnosis 2026-12-03] Confirmed live function invocation failures and missing checked-in serverless entrypoint/config; deployment logs were unavailable to prove the exact runtime exception.
 - [python-entrypoint-fix 2026-12-03] Configured a Python ASGI entrypoint, hardened optional demo fallback loading, confirmed app/static/prompt paths are source-relative, and ran backend/frontend checks.
 - [deployment-configs 2026-12-03] Added alternate serverless/hosting configs, selected the Firebase project, and documented that Render remained active; the configs were later removed.
 - [deployment-config-removal 2026-12-03] Removed alternate hosting/container configs, kept Render deployment intact, and updated deployment documentation.
 - [repo-hygiene 2026-12-03] Added root benchmark/screenshot ignore rules and removed the empty design-mockup directory.
 - [extension-readiness 2026-12-19] Added health monitoring, explicit hosted session-secret enforcement, extension-configurable CORS, and explicit SSE errors for process-local jobs; documented deployment and authentication constraints.
+- [git-push 2026-12-19] Added the assets ignore rule and pushed the extension-readiness commit plus ignore-rule commit to origin/main; left pre-existing local changes unstaged.
+- [extension-v1 2026-12-19] Added the unpacked Manifest V3 extension with selected-text capture, text/image multipart analysis, live SSE progress/report rendering, and Render CORS setup instructions.
+- [extension-capture 2026-12-19] Added active-page/Gmail text extraction and visible-tab PNG capture with a removable preview, keeping the existing Render multipart submit flow.
+- [extension-save 2026-12-19] Added authenticated popup saves, pending-report import after web sign-in, and SameSite=None secure cookies only when a Chrome extension origin is configured.
+- [extension-save-push 2026-12-19] Committed and pushed the extension, web handoff, cookie support, and related tests to origin/main; left unrelated edits unstaged.
+- [verdict-popup 2026-12-19] Standardized verdict display labels and colors without changing stored enums, redesigned the popup, and added legacy-label regression coverage.
 
 ---
 

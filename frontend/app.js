@@ -439,26 +439,51 @@ function highlightOffer(text, claims) {
   return html;
 }
 
+function normalizeVerdictLevel(level) {
+  const normalized = String(level || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (normalized === "HIGH_RISK") return "HIGH_RISK";
+  if ([
+    "NO_RED_FLAGS_FOUND",
+    "EVIDENCE_FOUND",
+    "EVIDENCE_FOUND_NOT_A_GUARANTEE",
+    "NO_RED_FLAGS_FOUND_NOT_A_GUARANTEE",
+    "VERIFIED"
+  ].includes(normalized)) {
+    return "NO_RED_FLAGS_FOUND";
+  }
+  return "UNVERIFIED";
+}
+
+function verdictPresentation(level) {
+  const normalized = normalizeVerdictLevel(level);
+  if (normalized === "HIGH_RISK") {
+    return { level: normalized, label: "High Risk", className: "high-risk" };
+  }
+  if (normalized === "NO_RED_FLAGS_FOUND") {
+    return { level: normalized, label: "Verified", className: "no-red-flags" };
+  }
+  return { level: normalized, label: "Ask to Confirm", className: "unverified" };
+}
+
 function verdictName(level) {
-  if (level === "HIGH_RISK") return "HIGH RISK";
-  if (level === "NO_RED_FLAGS_FOUND") return "EVIDENCE FOUND";
-  return "COULD NOT CONFIRM";
+  return verdictPresentation(level).label;
 }
 
 function renderVerdict(report) {
   const card = document.getElementById("verdictCard");
   const sourceCount = Array.isArray(report.sources) ? report.sources.length : 0;
-  const stateClass = report.verdict_level === "HIGH_RISK"
-    ? "high-risk"
-    : report.verdict_level === "NO_RED_FLAGS_FOUND"
-      ? "no-red-flags"
-      : "unverified";
+  const verdict = verdictPresentation(report.verdict_level);
+  const stateClass = verdict.className;
   const redFlags = Array.isArray(report.red_flags) ? report.red_flags : [];
   card.className = `verdict-card lg:col-span-8 ${stateClass}`;
   card.innerHTML = `
     <div>
       <div class="verdict-meta">
-        <span class="badge ${stateClass}">${verdictName(report.verdict_level)}</span>
+        <span class="badge ${stateClass}">${verdict.label}</span>
         <span class="source-count">${sourceCount} source${sourceCount === 1 ? "" : "s"}</span>
       </div>
       <h2>${escapeHtml(report.headline)}</h2>
@@ -469,8 +494,8 @@ function renderVerdict(report) {
           <ul>${redFlags.map(flag => `<li>${escapeHtml(flag)}</li>`).join("")}</ul>
         </div>
       ` : ""}
-      ${report.verdict_level === "NO_RED_FLAGS_FOUND"
-        ? '<span class="not-guarantee">No red flags found. Not a guarantee; confirm the recruiter.</span>'
+      ${verdict.level === "NO_RED_FLAGS_FOUND"
+        ? '<span class="not-guarantee">Verified is not a guarantee; confirm the recruiter.</span>'
         : ""}
     </div>
     <div class="verdict-actions">
@@ -1480,11 +1505,18 @@ async function loadReportLists(savedOnly = false) {
     const heading = document.createElement("h2");
     heading.textContent = report.headline || "Offer check";
     const details = document.createElement("p");
-    const verdict = verdictName(report.verdict_level || "UNVERIFIED");
+    details.className = "report-history-meta";
+    const verdict = verdictPresentation(report.verdict_level || "UNVERIFIED");
+    const verdictBadge = document.createElement("span");
+    verdictBadge.className = `badge ${verdict.className}`;
+    verdictBadge.textContent = verdict.label;
     const score = Number.isInteger(report.relevance_score)
       ? ` · Relevance ${report.relevance_score}/100`
       : "";
-    details.textContent = `${verdict}${score} · ${formatReportDate(record.created_at)}`;
+    details.append(
+      verdictBadge,
+      document.createTextNode(`${score} · ${formatReportDate(record.created_at)}`)
+    );
     const summary = document.createElement("p");
     summary.textContent = report.summary || report.relevance_summary || "";
     const actions = document.createElement("div");

@@ -6,19 +6,20 @@ const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..", "..");
 const appSource = fs.readFileSync(path.join(root, "frontend", "app.js"), "utf8");
+const popupSource = fs.readFileSync(path.join(root, "extension", "popup.js"), "utf8");
 
-function getFunctionSource(name) {
-  const start = appSource.indexOf(`function ${name}(`);
-  const asyncStart = appSource.indexOf(`async function ${name}(`);
+function getFunctionSource(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  const asyncStart = source.indexOf(`async function ${name}(`);
   const functionStart = start < 0 || (asyncStart >= 0 && asyncStart < start)
     ? asyncStart
     : start;
-  assert.notEqual(functionStart, -1, `${name} exists in app.js`);
-  const nextFunction = appSource.slice(functionStart).search(/\n(?:async )?function /);
+  assert.notEqual(functionStart, -1, `${name} exists in source`);
+  const nextFunction = source.slice(functionStart).search(/\n(?:async )?function /);
   const end = nextFunction < 0
-    ? appSource.length
+    ? source.length
     : functionStart + nextFunction + 1;
-  return appSource.slice(functionStart, end);
+  return source.slice(functionStart, end);
 }
 
 function classList() {
@@ -43,8 +44,10 @@ function element() {
     innerHTML: "",
     className: "",
     children: [],
-    append(child) { this.children.push(child); },
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
     appendChild(child) { this.children.push(child); },
+    addEventListener() {},
     querySelector() { return null; },
     querySelectorAll() { return []; }
   };
@@ -59,6 +62,7 @@ function makeContext() {
   const document = {
     getElementById,
     createElement: () => element(),
+    createTextNode: text => ({ textContent: text }),
     querySelector: () => null,
     querySelectorAll: () => []
   };
@@ -127,6 +131,11 @@ function makeContext() {
   };
   vm.createContext(context);
   const sources = [
+    "normalizeVerdictLevel",
+    "verdictPresentation",
+    "verdictName",
+    "loadReportLists",
+    "formatReportDate",
     "connectLiveSteps",
     "renderLiveReport",
     "toggleReportSaved",
@@ -134,13 +143,83 @@ function makeContext() {
     "importExtensionReportHandoff",
     "readPendingExtensionReport",
     "savePendingExtensionReportIfAuthenticated"
-  ].map(getFunctionSource);
+  ].map(name => getFunctionSource(appSource, name));
   vm.runInContext(
-    `${sources.join("\n")}\nglobalThis.testApi = { connectLiveSteps, renderLiveReport, toggleReportSaved, importExtensionReportHandoff, readPendingExtensionReport, savePendingExtensionReportIfAuthenticated };`,
+    `${sources.join("\n")}\nglobalThis.testApi = { normalizeVerdictLevel, verdictPresentation, verdictName, loadReportLists, connectLiveSteps, renderLiveReport, toggleReportSaved, importExtensionReportHandoff, readPendingExtensionReport, savePendingExtensionReportIfAuthenticated };`,
     context
   );
   return { context, elements, getElementById, localStorageValues };
 }
+
+test("Web verdict labels normalize current and legacy values", () => {
+  const { context } = makeContext();
+  const expected = [
+    ["HIGH_RISK", "High Risk", "high-risk"],
+    ["High Risk", "High Risk", "high-risk"],
+    ["UNVERIFIED", "Ask to Confirm", "unverified"],
+    ["Could Not Confirm", "Ask to Confirm", "unverified"],
+    ["NO_RED_FLAGS_FOUND", "Verified", "no-red-flags"],
+    ["Evidence Found", "Verified", "no-red-flags"],
+    ["No Red Flags Found (not a guarantee)", "Verified", "no-red-flags"],
+    ["unknown legacy value", "Ask to Confirm", "unverified"]
+  ];
+
+  for (const [value, label, className] of expected) {
+    const presentation = context.testApi.verdictPresentation(value);
+    assert.equal(presentation.label, label);
+    assert.equal(presentation.className, className);
+    assert.equal(context.testApi.verdictName(value), label);
+  }
+});
+
+test("Legacy saved reports receive normalized verdict badges", async () => {
+  const { context, getElementById } = makeContext();
+  const records = [
+    { id: "legacy-verified", report: { verdict_level: "Evidence Found" }, created_at: "2026-12-19T00:00:00Z" },
+    { id: "legacy-unverified", report: { verdict_level: "Could Not Confirm" }, created_at: "2026-12-19T00:00:00Z" },
+    { id: "legacy-risk", report: { verdict_level: "HIGH RISK" }, created_at: "2026-12-19T00:00:00Z" }
+  ];
+  context.fetch = async () => ({
+    ok: true,
+    json: async () => ({ reports: records, stored: true })
+  });
+  const container = getElementById("historyList");
+  await context.testApi.loadReportLists(false);
+  const badges = container.children.map(card => card.children[1].children[0]);
+  assert.deepEqual(
+    badges.map(badge => [badge.textContent, badge.className]),
+    [
+      ["Verified", "badge no-red-flags"],
+      ["Ask to Confirm", "badge unverified"],
+      ["High Risk", "badge high-risk"]
+    ]
+  );
+});
+
+test("Extension verdict labels normalize current and legacy values", () => {
+  const normalize = getFunctionSource(popupSource, "normalizeVerdictLevel");
+  const details = getFunctionSource(popupSource, "verdictDetails");
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(
+    `${normalize}\n${details}\nglobalThis.verdictDetails = verdictDetails;`,
+    context
+  );
+  const expected = [
+    ["HIGH_RISK", "High Risk", "high-risk"],
+    ["UNVERIFIED", "Ask to Confirm", "ask-to-confirm"],
+    ["Could Not Confirm", "Ask to Confirm", "ask-to-confirm"],
+    ["NO_RED_FLAGS_FOUND", "Verified", "verified"],
+    ["Evidence Found", "Verified", "verified"],
+    ["unknown legacy value", "Ask to Confirm", "ask-to-confirm"]
+  ];
+
+  for (const [value, label, className] of expected) {
+    const presentation = context.verdictDetails(value);
+    assert.equal(presentation.label, label);
+    assert.equal(presentation.className, className);
+  }
+});
 
 test("Save report is visible across all verdicts", () => {
   const { context, getElementById } = makeContext();
@@ -246,6 +325,7 @@ test("Malformed SSE payload ends Checking instead of leaving the UI stuck", () =
 
 test("Extension handoff imports a pending report and saves it after sign-in", async () => {
   const { context, localStorageValues } = makeContext();
+  context.loadReportLists = async () => {};
   const pendingReport = {
     id: "extension-report-1",
     report: {

@@ -14,13 +14,18 @@ const imagePreview = document.getElementById("imagePreview");
 const imagePreviewImage = document.getElementById("imagePreviewImage");
 const imagePreviewName = document.getElementById("imagePreviewName");
 const checkButton = document.getElementById("checkButton");
+const checkButtonLabel = checkButton.querySelector("span");
 const statusMessage = document.getElementById("statusMessage");
+const authStatus = document.getElementById("authStatus");
+const characterCount = document.getElementById("characterCount");
 const progressPanel = document.getElementById("progressPanel");
 const progressList = document.getElementById("progressList");
 const resultPanel = document.getElementById("resultPanel");
 const errorMessage = document.getElementById("errorMessage");
 const saveReportButton = document.getElementById("saveReportButton");
 const saveStatus = document.getElementById("saveStatus");
+const readPageButton = document.getElementById("readPageButton");
+const captureScreenButton = document.getElementById("captureScreenButton");
 let selectedImage = null;
 let imagePreviewUrl = null;
 let currentReport = null;
@@ -31,7 +36,37 @@ function setStatus(message) {
 
 function setBusy(busy) {
   checkButton.disabled = busy;
-  checkButton.textContent = busy ? "Checking…" : "Check offer";
+  checkButtonLabel.textContent = busy ? "Checking…" : "Check offer";
+}
+
+function setAuthStatus(className, label) {
+  authStatus.className = `auth-status ${className}`;
+  authStatus.textContent = label;
+}
+
+async function refreshAuthStatus() {
+  setAuthStatus("is-loading", "Checking…");
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/me`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`Auth status returned HTTP ${response.status}.`);
+    const auth = await response.json();
+    setAuthStatus(auth.authenticated ? "is-signed-in" : "is-guest", auth.authenticated ? "Signed in" : "Guest");
+  } catch {
+    setAuthStatus("is-offline", "Unavailable");
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+function updateCharacterCount() {
+  const count = offerText.value.length;
+  characterCount.textContent = `${count.toLocaleString()} character${count === 1 ? "" : "s"}`;
 }
 
 function clearResult() {
@@ -39,6 +74,7 @@ function clearResult() {
   resultPanel.hidden = true;
   errorMessage.hidden = true;
   progressPanel.hidden = true;
+  progressPanel.classList.remove("is-complete");
   progressList.replaceChildren();
   saveReportButton.disabled = false;
   saveReportButton.textContent = "Save";
@@ -58,6 +94,7 @@ async function loadSelectedText() {
     if (typeof selectedText !== "string" || !selectedText.trim()) return;
 
     offerText.value = selectedText;
+    updateCharacterCount();
     await chrome.storage.session.remove(PENDING_TEXT_KEY);
     setStatus("Selected page text added. Review it, then check the offer.");
   } catch {
@@ -128,6 +165,8 @@ function setSelectedImage(file) {
     imagePreview.hidden = true;
     imagePreviewImage.removeAttribute("src");
     imagePreviewName.textContent = "";
+    captureScreenButton.classList.remove("is-captured");
+    captureScreenButton.setAttribute("aria-pressed", "false");
     return;
   }
 
@@ -135,11 +174,13 @@ function setSelectedImage(file) {
   imagePreviewImage.src = imagePreviewUrl;
   imagePreviewName.textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} MB`;
   imagePreview.hidden = false;
+  const capturedScreen = file.name.startsWith("offercheck-screen-");
+  captureScreenButton.classList.toggle("is-captured", capturedScreen);
+  captureScreenButton.setAttribute("aria-pressed", String(capturedScreen));
 }
 
 async function readCurrentPage() {
-  const button = document.getElementById("readPageButton");
-  button.disabled = true;
+  readPageButton.disabled = true;
   errorMessage.hidden = true;
   setStatus("Reading visible page text…");
 
@@ -156,6 +197,9 @@ async function readCurrentPage() {
     }
 
     offerText.value = captured.text;
+    updateCharacterCount();
+    readPageButton.classList.add("is-captured");
+    readPageButton.setAttribute("aria-pressed", "true");
     const shortened = captured.truncated
       ? ` (shortened from ${captured.originalLength.toLocaleString()} characters)`
       : "";
@@ -166,7 +210,7 @@ async function readCurrentPage() {
       ? error.message
       : "Page reading failed. Chrome may block access on this page.");
   } finally {
-    button.disabled = false;
+    readPageButton.disabled = false;
   }
 }
 
@@ -187,8 +231,7 @@ function imageFileFromDataUrl(dataUrl) {
 }
 
 async function captureCurrentScreen() {
-  const button = document.getElementById("captureScreenButton");
-  button.disabled = true;
+  captureScreenButton.disabled = true;
   errorMessage.hidden = true;
   setStatus("Capturing the visible tab…");
 
@@ -209,7 +252,7 @@ async function captureCurrentScreen() {
       ? error.message
       : "Chrome could not capture this tab. Try a regular webpage.");
   } finally {
-    button.disabled = false;
+    captureScreenButton.disabled = false;
   }
 }
 
@@ -229,40 +272,71 @@ function addProgressStep(event, steps) {
   let item = steps.get(key);
   if (!item) {
     item = document.createElement("li");
-    item.className = "progress-step";
+    item.className = "progress-step is-waiting";
+    const indicator = document.createElement("span");
+    indicator.className = "progress-step-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "progress-step-label";
+    const state = document.createElement("span");
+    state.className = "progress-step-state";
+    item.append(indicator, label, state);
     steps.set(key, item);
     progressList.append(item);
   }
 
-  item.replaceChildren();
-  item.className = `progress-step ${event.status === "done" ? "is-done" : ""} ${event.status === "error" ? "is-error" : ""}`.trim();
-  item.append(document.createTextNode(String(event.label || "Checking offer")));
-  if (event.status === "done") item.append(document.createTextNode(" · done"));
-  if (event.status === "error") item.append(document.createTextNode(" · unavailable"));
-
-  if (typeof event.query === "string" && event.query.trim()) {
-    const query = document.createElement("span");
-    query.className = "progress-query";
-    query.textContent = event.query;
-    item.append(query);
-  }
-
+  const status = ["waiting", "running", "done", "error"].includes(event.status)
+    ? event.status
+    : "waiting";
+  item.className = `progress-step is-${status}`;
+  item.querySelector(".progress-step-label").textContent = String(event.label || "Checking offer");
+  item.querySelector(".progress-step-state").textContent = {
+    waiting: "Queued",
+    running: "Checking",
+    done: "Done",
+    error: "Unavailable"
+  }[status];
+  item.querySelector(".progress-step-indicator").textContent = status === "done"
+    ? "✓"
+    : status === "error"
+      ? "!"
+      : "";
   progressPanel.hidden = false;
 }
 
-function verdictDetails(verdict) {
-  if (verdict === "HIGH_RISK") return { label: "High Risk", className: "high-risk" };
-  if (verdict === "NO_RED_FLAGS_FOUND") {
-    return { label: "No Red Flags Found", className: "no-red-flags" };
+function normalizeVerdictLevel(verdict) {
+  const normalized = String(verdict || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (normalized === "HIGH_RISK") return "HIGH_RISK";
+  if ([
+    "NO_RED_FLAGS_FOUND",
+    "EVIDENCE_FOUND",
+    "EVIDENCE_FOUND_NOT_A_GUARANTEE",
+    "NO_RED_FLAGS_FOUND_NOT_A_GUARANTEE",
+    "VERIFIED"
+  ].includes(normalized)) {
+    return "NO_RED_FLAGS_FOUND";
   }
-  return { label: "Could Not Confirm", className: "" };
+  return "UNVERIFIED";
 }
 
-function renderList(list, items, renderItem) {
+function verdictDetails(verdict) {
+  const level = normalizeVerdictLevel(verdict);
+  if (level === "HIGH_RISK") return { level, label: "High Risk", className: "high-risk" };
+  if (level === "NO_RED_FLAGS_FOUND") {
+    return { level, label: "Verified", className: "verified" };
+  }
+  return { level, label: "Ask to Confirm", className: "ask-to-confirm" };
+}
+
+function renderList(list, items, renderItem, emptyMessage = "None returned.") {
   list.replaceChildren();
   if (!items.length) {
     const empty = document.createElement("li");
-    empty.textContent = "None returned.";
+    empty.textContent = emptyMessage;
     list.append(empty);
     return;
   }
@@ -283,6 +357,7 @@ function renderReport(report) {
   };
   report = currentReport;
   const verdict = verdictDetails(report.verdict_level);
+  resultPanel.className = `result-panel verdict-${verdict.className}`;
   const badge = document.getElementById("verdictBadge");
   badge.className = `verdict-badge ${verdict.className}`.trim();
   badge.textContent = verdict.label;
@@ -294,12 +369,14 @@ function renderReport(report) {
   const riskSignals = Array.isArray(report.red_flags)
     ? report.red_flags.filter((item) => typeof item === "string" && item.trim())
     : [];
-  renderList(document.getElementById("riskSignals"), riskSignals, (signal) => {
+  const riskSignalList = document.getElementById("riskSignals");
+  riskSignalList.classList.toggle("is-empty", riskSignals.length === 0);
+  renderList(riskSignalList, riskSignals, (signal) => {
     const item = document.createElement("li");
     item.className = "risk-signal";
     item.textContent = signal;
     return item;
-  });
+  }, "No risk signals returned.");
 
   const claims = Array.isArray(report.claims) ? report.claims : [];
   renderList(document.getElementById("claimsList"), claims, (claim) => {
@@ -312,11 +389,16 @@ function renderReport(report) {
       : claim.status === "CONTRADICTED"
         ? "Contradicted"
         : "Could not confirm";
-    item.append(status, document.createTextNode(String(claim.text || claim.reason || "")));
+    const text = document.createElement("span");
+    text.textContent = String(claim.text || claim.reason || "");
+    item.append(status, text);
     return item;
   });
 
   const sources = Array.isArray(report.sources) ? report.sources : [];
+  document.getElementById("sourceCount").textContent =
+    `${sources.length} source${sources.length === 1 ? "" : "s"}`;
+  document.getElementById("sourceCountSummary").textContent = String(sources.length);
   renderList(document.getElementById("sourcesList"), sources, (source) => {
     const item = document.createElement("li");
     const title = String(source.title || source.domain || source.url || "Source");
@@ -349,7 +431,8 @@ function renderReport(report) {
   renderList(
     document.getElementById("cantVerifyList"),
     Array.isArray(report.cant_verify) ? report.cant_verify : [],
-    renderTextItem
+    renderTextItem,
+    "No open questions returned."
   );
   renderList(
     document.getElementById("nextStepsList"),
@@ -373,7 +456,7 @@ function renderReport(report) {
   saveStatus.className = "save-status";
 
   document.getElementById("notGuarantee").hidden =
-    report.verdict_level !== "NO_RED_FLAGS_FOUND";
+    verdict.level !== "NO_RED_FLAGS_FOUND";
   resultPanel.hidden = false;
   resultPanel.scrollIntoView({ block: "nearest" });
 }
@@ -568,6 +651,7 @@ async function analyzeOffer() {
         const report = { ...event };
         delete report.type;
         renderReport(report);
+        progressPanel.classList.add("is-complete");
         receivedReport = true;
         setStatus("Analysis complete.");
       }
@@ -587,12 +671,18 @@ form.addEventListener("submit", (event) => {
   void analyzeOffer();
 });
 
-document.getElementById("readPageButton").addEventListener("click", () => {
+readPageButton.addEventListener("click", () => {
   void readCurrentPage();
 });
 
-document.getElementById("captureScreenButton").addEventListener("click", () => {
+captureScreenButton.addEventListener("click", () => {
   void captureCurrentScreen();
+});
+
+offerText.addEventListener("input", () => {
+  updateCharacterCount();
+  readPageButton.classList.remove("is-captured");
+  readPageButton.setAttribute("aria-pressed", "false");
 });
 
 offerFile.addEventListener("change", () => {
@@ -622,4 +712,6 @@ window.addEventListener("pagehide", () => {
   if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
 });
 
+updateCharacterCount();
+void refreshAuthStatus();
 void loadSelectedText();

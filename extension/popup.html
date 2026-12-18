@@ -10,96 +10,165 @@
   <body>
     <main class="app">
       <header class="header">
-        <div>
-          <p class="eyebrow">OFFERCHECK</p>
-          <h1>Check an offer</h1>
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.8 20 6v5.1c0 5.1-3.4 8.5-8 10.1-4.6-1.6-8-5-8-10.1V6l8-3.2Z" />
+              <path d="m8.6 12.1 2.2 2.2 4.7-4.8" />
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong>OfferCheck</strong>
+            <span>Offer intelligence</span>
+          </span>
         </div>
-        <button id="openOfferCheck" class="icon-button" type="button" aria-label="Open OfferCheck website" title="Open OfferCheck website">
-          ↗
-        </button>
+        <div class="header-actions">
+          <span id="authStatus" class="auth-status is-loading" role="status" aria-live="polite">Checking…</span>
+          <button id="openOfferCheck" class="icon-button" type="button" aria-label="Open OfferCheck website" title="Open OfferCheck website">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M11 3h6v6M17 3l-8 8" />
+              <path d="M15 11v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4" />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <div class="quick-actions">
-        <button id="readPageButton" class="secondary-button" type="button">Read page</button>
-        <button id="captureScreenButton" class="secondary-button" type="button">Capture screen</button>
-      </div>
-
-      <form id="offerForm">
-        <label for="offerText">Offer text</label>
-        <textarea id="offerText" name="text" rows="7" placeholder="Paste the job, internship, or freelance offer here…" spellcheck="true"></textarea>
-
-        <label class="upload-label" for="offerFile">Offer screenshot <span>optional</span></label>
-        <input id="offerFile" name="file" type="file" accept="image/png,image/jpeg,image/webp">
-        <p id="fileNote" class="hint">PNG, JPEG or WebP · up to 10 MB</p>
-        <div id="imagePreview" class="image-preview" hidden>
-          <img id="imagePreviewImage" alt="Selected offer screenshot preview">
-          <div class="image-preview-details">
-            <span id="imagePreviewName"></span>
-            <button id="removeImageButton" class="remove-image-button" type="button">Remove</button>
+      <section class="input-card" aria-labelledby="inputHeading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">OFFER REVIEW</p>
+            <h1 id="inputHeading">Check an offer</h1>
           </div>
+          <span class="privacy-label">Your call, your data</span>
         </div>
 
-        <button id="checkButton" class="primary-button" type="submit">Check offer</button>
-      </form>
+        <div class="quick-actions" role="group" aria-label="Capture offer context">
+          <button id="readPageButton" class="quick-action" type="button" aria-pressed="false">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H16v13H4.5A1.5 1.5 0 0 0 3 17.5v-13Z" />
+              <path d="M3 15.5A1.5 1.5 0 0 1 4.5 14H16M6.5 6.5h6M6.5 9.5h6" />
+            </svg>
+            <span>Read page</span>
+          </button>
+          <button id="captureScreenButton" class="quick-action" type="button" aria-pressed="false">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="2.5" y="4" width="15" height="12" rx="2" />
+              <circle cx="10" cy="10" r="3" />
+              <path d="M6 4 7 2.5h4L12 4" />
+            </svg>
+            <span>Capture screen</span>
+          </button>
+        </div>
 
-      <p class="privacy-note">Only submit offer content you want analyzed by OfferCheck.</p>
+        <form id="offerForm">
+          <label class="field-label" for="offerText">Offer text</label>
+          <textarea id="offerText" name="text" rows="5" placeholder="Paste the job, internship, or freelance offer…" spellcheck="true"></textarea>
+          <div class="input-footer">
+            <span id="characterCount" class="character-count">0 characters</span>
+            <label class="attachment-trigger" for="offerFile">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M7.5 10.5 12 6a3 3 0 0 1 4.2 4.2l-6.7 6.7a4.5 4.5 0 0 1-6.4-6.4L10 3.6" />
+                <path d="m7.2 12.8 6.7-6.7" />
+              </svg>
+              Attach screenshot
+            </label>
+          </div>
+          <input id="offerFile" class="visually-hidden" name="file" type="file" accept="image/png,image/jpeg,image/webp">
+          <div id="imagePreview" class="attachment-pill" hidden>
+            <img id="imagePreviewImage" alt="Selected offer screenshot preview">
+            <div class="attachment-details">
+              <strong>Screenshot attached</strong>
+              <span id="imagePreviewName"></span>
+            </div>
+            <button id="removeImageButton" class="remove-image-button" type="button" aria-label="Remove screenshot" title="Remove screenshot">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="m5 5 10 10M15 5 5 15" />
+              </svg>
+            </button>
+          </div>
+
+          <button id="checkButton" class="primary-button" type="submit">
+            <span>Check offer</span>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5" />
+            </svg>
+          </button>
+          <p class="privacy-note">Only send offer content you want analyzed. Files are processed for this check.</p>
+        </form>
+      </section>
 
       <section id="statusPanel" class="status-panel" role="status" aria-live="polite">
+        <span class="status-indicator" aria-hidden="true"></span>
         <p id="statusMessage">Paste an offer or select text on a page, then right-click it.</p>
       </section>
 
+      <p id="errorMessage" class="error-message" role="alert" hidden></p>
+
       <section id="progressPanel" class="progress-panel" aria-label="Analysis progress" hidden>
-        <h2>Live checks</h2>
+        <div class="progress-heading">
+          <span class="progress-spinner" aria-hidden="true"></span>
+          <div>
+            <h2>Live checks</h2>
+            <p>Gathering evidence for the claims</p>
+          </div>
+        </div>
         <ol id="progressList"></ol>
       </section>
 
       <section id="resultPanel" class="result-panel" aria-live="polite" hidden>
-        <div id="verdictBadge" class="verdict-badge"></div>
+        <div class="result-topline">
+          <span id="verdictBadge" class="verdict-badge"></span>
+          <span id="sourceCount" class="source-count"></span>
+        </div>
         <h2 id="resultHeadline"></h2>
         <p id="resultSummary" class="result-summary"></p>
 
         <section class="result-section">
           <h3>Risk signals</h3>
-          <ul id="riskSignals"></ul>
+          <ul id="riskSignals" class="signal-list risk-list"></ul>
         </section>
 
         <section class="result-section">
           <h3>Evidence checks</h3>
-          <ul id="claimsList"></ul>
+          <ul id="claimsList" class="signal-list evidence-list"></ul>
         </section>
 
-        <section class="result-section">
-          <h3>Sources</h3>
-          <ul id="sourcesList"></ul>
-        </section>
+        <details id="sourcesDetails" class="compact-details result-section">
+          <summary>Sources <span id="sourceCountSummary"></span></summary>
+          <ul id="sourcesList" class="detail-list"></ul>
+        </details>
 
-        <section class="result-section">
-          <h3>Could not confirm</h3>
-          <ul id="cantVerifyList"></ul>
-        </section>
+        <details class="compact-details result-section">
+          <summary>Next steps and questions</summary>
+          <div class="details-columns">
+            <div>
+              <h4>Next steps</h4>
+              <ul id="nextStepsList" class="detail-list"></ul>
+            </div>
+            <div>
+              <h4>Ask the recruiter</h4>
+              <ul id="questionsList" class="detail-list"></ul>
+            </div>
+          </div>
+        </details>
 
-        <section class="result-section">
-          <h3>Next steps</h3>
-          <ul id="nextStepsList"></ul>
-        </section>
-
-        <section class="result-section">
-          <h3>Questions to ask</h3>
-          <ul id="questionsList"></ul>
-        </section>
+        <details class="compact-details result-section">
+          <summary>Could not confirm</summary>
+          <ul id="cantVerifyList" class="detail-list"></ul>
+        </details>
 
         <p id="relevanceScore" class="relevance-score" hidden></p>
-        <p id="notGuarantee" class="not-guarantee" hidden>No red flags found is not a guarantee. Confirm the recruiter independently.</p>
-        <details class="raw-report-details">
+        <p id="notGuarantee" class="not-guarantee" hidden>Verified is not a guarantee. Confirm the recruiter independently.</p>
+        <details class="compact-details raw-report-details">
           <summary>Full report data</summary>
           <pre id="rawReport"></pre>
         </details>
-        <button id="saveReportButton" class="primary-button save-report-button" type="button">Save</button>
+        <div class="result-actions">
+          <button id="saveReportButton" class="save-report-button" type="button">Save</button>
+          <a class="website-link" href="https://offercheck-lfok.onrender.com/" target="_blank" rel="noopener noreferrer">Open full report</a>
+        </div>
         <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
-        <a class="website-link" href="https://offercheck-lfok.onrender.com/" target="_blank" rel="noopener noreferrer">Open full OfferCheck</a>
       </section>
-
-      <p id="errorMessage" class="error-message" role="alert" hidden></p>
     </main>
   </body>
 </html>

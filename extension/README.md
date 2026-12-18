@@ -2,6 +2,8 @@
 
 The Manifest V3 extension checks pasted offer text or a PNG/JPEG/WebP screenshot with the live OfferCheck backend. Signed-in users can save reports from the popup; if signed out, the extension hands the pending report to the OfferCheck site and imports it after sign-in.
 
+Verdicts display as **Verified**, **Ask to Confirm**, or **High Risk**. Stored verdict enum values remain unchanged for compatibility.
+
 ## Load unpacked
 
 1. Open `chrome://extensions` and enable **Developer mode**.
