@@ -13,6 +13,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
@@ -63,17 +64,35 @@ else:
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
-load_dotenv(ENV_FILE, override=True)
+load_dotenv(ENV_FILE, override=False)
+
+HOSTED_RUNTIME_MARKERS = ("RENDER", "VERCEL", "K_SERVICE", "DYNO", "RAILWAY_ENVIRONMENT")
+DEFAULT_CORS_ORIGINS = ("https://offercheck-lfok.onrender.com",)
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
+
+
+def cors_allowed_origins(environ: dict[str, str] | None = None) -> list[str]:
+    environment = environ if environ is not None else os.environ
+    configured_origins = [
+        origin.strip().rstrip("/")
+        for variable in ("CORS_ALLOWED_ORIGINS", "CHROME_EXTENSION_ORIGINS")
+        for origin in environment.get(variable, "").split(",")
+        if origin.strip()
+    ]
+    return list(dict.fromkeys((*DEFAULT_CORS_ORIGINS, *configured_origins)))
 
 
 def ensure_session_secret() -> None:
     if os.getenv("SESSION_SECRET", "").strip():
         return
+    if any(os.getenv(marker) for marker in HOSTED_RUNTIME_MARKERS):
+        raise RuntimeError(
+            "SESSION_SECRET must be explicitly configured for hosted deployments."
+        )
     secret = secrets.token_urlsafe(48)
-    if os.getenv("VERCEL"):
-        os.environ["SESSION_SECRET"] = secret
-        os.environ["_OFFERCHECK_EPHEMERAL_SESSION_SECRET"] = "1"
-        return
     contents = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
     with ENV_FILE.open("a", encoding="utf-8", newline="") as env_file:
         if contents and not contents.endswith(("\n", "\r")):
@@ -85,10 +104,25 @@ def ensure_session_secret() -> None:
 ensure_session_secret()
 
 app = FastAPI(title="OfferCheck")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_allowed_origins(),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Accept",
+        "Authorization",
+        "Cache-Control",
+        "Content-Type",
+        "Last-Event-ID",
+        "X-Requested-With",
+    ],
+    expose_headers=["Retry-After"],
+)
 app.include_router(gmail_router)
 FRONTEND_ROOT = PROJECT_ROOT / "frontend"
-PROFILE_COOKIE_SECURE = os.getenv("VERCEL", "").lower() == "1"
-STABLE_SESSION_SECRET = os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") != "1"
+PROFILE_COOKIE_SECURE = any(os.getenv(marker) for marker in HOSTED_RUNTIME_MARKERS)
+STABLE_SESSION_SECRET = bool(os.getenv("SESSION_SECRET", "").strip())
 MAX_ANALYZE_REQUEST_BYTES = 12 * 1024 * 1024
 
 
@@ -138,6 +172,8 @@ class ReportSaveRequest(BaseModel):
 
 @app.middleware("http")
 async def identify_browser(request: Request, call_next):
+    if request.url.path == "/health":
+        return await call_next(request)
     if request.url.path == "/analyze":
         content_length = request.headers.get("content-length")
         if content_length:
@@ -174,6 +210,11 @@ async def identify_browser(request: Request, call_next):
             path="/",
         )
     return response
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
 
 ANALYSIS_JOB_TTL_SECONDS = 15 * 60
@@ -588,8 +629,15 @@ async def stream(job_id: str):
     job = jobs.get(job_id)
     if job is None:
         async def unknown_job():
-            yield 'data: {"type":"error","message":"Unknown or expired analysis"}\n\n'
-        return StreamingResponse(unknown_job(), media_type="text/event-stream")
+            yield (
+                'data: {"type":"error","message":"Analysis job is unavailable on this worker '
+                'or has expired. Retry the analysis; jobs are currently process-local."}\n\n'
+            )
+        return StreamingResponse(
+            unknown_job(),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
 
     async def events():
         def encode(event: dict) -> str:
@@ -735,7 +783,11 @@ async def stream(job_id: str):
         finally:
             jobs.pop(job_id, None)
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
 
 
 app.mount("/", StaticFiles(directory=FRONTEND_ROOT, html=True), name="frontend")

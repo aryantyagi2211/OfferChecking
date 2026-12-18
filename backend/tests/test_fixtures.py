@@ -27,7 +27,9 @@ for storage_variable in (
     os.environ.pop(storage_variable, None)
 
 
-fixtures = json.loads((Path(__file__).parent / "fixtures.json").read_text(encoding="utf-8"))
+fixtures = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures.json").read_text(encoding="utf-8")
+)
 evidence = [
     Evidence(
         id="e1",

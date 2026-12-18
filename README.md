@@ -114,6 +114,8 @@ Add credentials to the local `.env` file; never commit it. **Only `YOU_API_KEY` 
 | `GROQ_API_KEY` | Optional Groq text-generation provider key. |
 | `GROQ_MODEL` | Groq model; sample default is `openai/gpt-oss-20b`. |
 | `SESSION_SECRET` | Stable secret for encrypted Gmail cookies, OAuth state, and browser identity. Set explicitly for hosted deployments; generated locally if empty. |
+| `CORS_ALLOWED_ORIGINS` | Optional comma-separated browser origins allowed to call the API; the Render app origin is allowed by default. |
+| `CHROME_EXTENSION_ORIGINS` | Optional comma-separated exact Chrome extension origins, for example `chrome-extension://<extension-id>`. |
 | `GOOGLE_CLIENT_ID` | Optional Google OAuth client ID for Gmail. |
 | `GOOGLE_CLIENT_SECRET` | Optional Google OAuth client secret for Gmail. |
 | `GOOGLE_REDIRECT_URI` | OAuth callback URI; default is `http://127.0.0.1:8000/auth/google/callback`. |
@@ -124,8 +126,10 @@ Add credentials to the local `.env` file; never commit it. **Only `YOU_API_KEY` 
 
 For Gmail, enable the Gmail API in Google Cloud, configure the OAuth consent screen, and add your account as a test user. Create a Web application OAuth client and register the redirect URI above. The app requests only `gmail.readonly`.
 Google OAuth credentials can also be supplied as a `client_secret.json` in `backend/`, the repository root, or `/etc/secrets/`.
-For hosted deployments, configure a stable random `SESSION_SECRET`; do not rely on an auto-generated cold-start secret. Without database credentials, profiles and reports persist in the current browser only.
+For hosted deployments, configure a stable random `SESSION_SECRET`; startup fails if it is missing rather than generating a per-instance secret. Without database credentials, profiles and reports persist in the current browser only.
 Public `/analyze` requests are limited to 20,000 offer-text characters and 12 MB per request, with five requests per client address per 10 minutes and at most 16 pending jobs (15-minute TTL). The in-memory rate limit is per worker, so production deployments with multiple workers/serverless instances should also enable platform-level rate limiting.
+
+The backend allows `https://offercheck-lfok.onrender.com` by default. Add each published extension origin to `CHROME_EXTENSION_ORIGINS` as a comma-separated exact origin; requests use credentialed CORS. This enables cross-origin requests but does not make the current `SameSite=Lax` browser-session cookies a supported extension authentication flow. Design and test extension authentication separately before calling protected profile, saved-report, or Gmail endpoints.
 
 Run the app from the repository root:
 
@@ -139,10 +143,13 @@ For Render, use `pip install -r requirements.txt` as the build command and:
 uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 ```
 
+`GET /health` is a no-auth liveness check. Analysis jobs and their SSE streams are held in process memory; run one worker to avoid cross-worker job misses. Redis/Supabase configuration shares profile/report persistence only—it does not share analysis jobs. If an SSE request reaches another worker or a process restart removed the job, the stream emits an explicit error and the analysis must be retried. Durable job storage is not implemented.
+
 ### API overview
 
 | Endpoint | Purpose |
 | --- | --- |
+| `GET /health` | No-auth liveness check. |
 | `POST /analyze` | Submit offer text, an image/PDF/`.eml`, or a selected Gmail message. |
 | `GET /stream/{job_id}` | Receive live analysis steps and the final report via SSE. |
 | `GET /auth/google/start` | Begin Gmail OAuth. |
@@ -156,14 +163,14 @@ uvicorn backend.app:app --host 0.0.0.0 --port $PORT --workers 1
 
 ### Tests
 
-From the repository root:
+Install `pytest` in the active Python environment, then run from the repository root (or pass the absolute test path from another working directory):
 
-```powershell
-python backend\test_fixtures.py
-python backend\test_gmail_oauth.py
-python backend\test_profile_reports.py
+```text
+python -m pytest
 node --check frontend\app.js
 ```
+
+The pytest suite runs the backend evaluation scripts in isolated processes, skips `test_keys.py` because it makes live provider requests, and exercises report save/unsave and SSE recovery against the frontend's actual JavaScript functions.
 
 ## Stack
 

@@ -34,8 +34,6 @@ class SessionState:
 
 
 def _session_secret() -> bytes | None:
-    if os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") == "1":
-        return None
     value = os.getenv("SESSION_SECRET", "").strip()
     return value.encode("utf-8") if value else None
 

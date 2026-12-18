@@ -11,7 +11,7 @@ from extractor import extract_offer
 from llm import gemini_api_key_for
 
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 logging.basicConfig(level=logging.WARNING, format="%(message)s")
 

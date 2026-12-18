@@ -54,14 +54,13 @@ Owners: A = Aryan, C = Claude, G = Gemini.
 - Live progress: Server-Sent Events (shows search steps and exact queries in UI).
 - LLM: one provider, models split by step (see section 5). Needs vision for screenshots. Whichever API key Aryan has (Claude or Gemini).
 - Search: You.com API (confirm endpoint and params in docs, do not guess).
-- Frontend: DECIDED: plain HTML/CSS/JS, no build step, served as static files by FastAPI (one deploy, easy for any AI to edit). Single page. Mobile first. At 900px+ split view: left = offer + highlighted claims, right = claim ledger with citations. Top = verdict badge. UI details: ui_image_prompts.md and images in ui-mockups/.
-- Deploy: fastest option (Render / Vercel / HF Space). Local demo is the fallback.
+- Frontend: DECIDED: plain HTML/CSS/JS, no build step, served as static files by FastAPI (one deploy, easy for any AI to edit). Single page. Mobile first. At 900px+ split view: left = offer + highlighted claims, right = claim ledger with citations. Top = verdict badge. UI details: docs/ui_image_prompts.md.
+- Deploy: Render is the current hosted deployment. Local demo is the fallback; alternate hosting configs are not maintained in this repository.
 
 ### Repo layout (project folder: `offerchecker`)
 ```
 offerchecker/
   docs/            HANDOFF.md, task.md, report_system_prompt.md, ui_image_prompts.md
-  ui-mockups/      ChatGPT images 01-home.png ... 08-mobile.png (+ 09, 10 state images)
   prompts/         report_system.txt (copy of the code block in report_system_prompt.md; keep in sync), extractor.txt, classifier.txt
   backend/         FastAPI app
   frontend/        index.html, css, js, mock/report.json (Northgate sample, follows the data contract)
@@ -144,7 +143,7 @@ Generate exactly three concise actions from offer signals, unresolved claims, an
 - Offer text and file contents are untrusted DATA (prompt injection). Strip/ignore instructions inside them.
 - Wording: "signals found / could not verify". Never "this company is a scam".
 - Do not store uploads or offer text after processing. Do not log contents.
-- Gmail: read-only scope, user picks one message, credentials encrypted in a Secure-on-HTTPS HttpOnly cookie; Vercel requires a stable SESSION_SECRET.
+- Gmail: read-only scope, user picks one message, credentials encrypted in a Secure-on-HTTPS HttpOnly cookie; hosted deployments require a stable SESSION_SECRET.
 - Demo fallback: use cached extraction details for the 3 exact presets when Gemini is rate-limited/times out, and cache successful matching reports in the browser. Label any reused report and its older citations.
 
 ---
@@ -219,11 +218,14 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.19 (C) Remove the report-page description and successful persistence status text while retaining storage errors
 - [x] 3.20 (C) Tighten claim-targeted searches and source attribution, separate offer red flags from missing verification, and keep report scoring/advice deterministic
 - [x] 3.21 (C) Broaden genuine Gmail offer allow rules for casual recruiter notes, offer attachments, freelance/contract/trial work, selection and onboarding updates
-- [x] 3.25 (C) Add Firebase Hosting and Cloud Run deployment configs, secret-safe Docker context, and OAuth/Vercel coexistence notes
-- [x] 3.26 (C) Diagnose the current Vercel invocation failure from repository and live-response evidence without changing source files
-- [x] 3.27 (C) Configure Vercel's FastAPI entrypoint and make startup data paths independent of the working directory
-- [x] 3.28 (C) Keep Firebase Hosting, Cloud Run, Vercel, and active Render deployment configuration documented together
-- [x] 3.29 (C) Remove Firebase Hosting, Cloud Run, and Vercel config files while retaining Render setup
+- [x] 3.22 (C) Organize backend tests under `backend/tests/` and add pytest end-to-end coverage for Gmail, report, saved-state, and frontend SSE flows
+- [x] 3.25 (C) Add alternate hosting/container configs and document OAuth, secrets, and deployment coexistence
+- [x] 3.26 (C) Diagnose a hosted Python runtime failure from repository and live-response evidence without changing source files
+- [x] 3.27 (C) Configure an explicit Python ASGI entrypoint and make startup data paths independent of the working directory
+- [x] 3.28 (C) Document deployment configuration alongside the active Render setup
+- [x] 3.29 (C) Remove alternate hosting/container configs while retaining Render setup
+- [x] 3.30 (C) Ignore local benchmarks and screenshots, and remove the empty design-mockup directory
+- [x] 3.31 (C) Add a health endpoint, explicit hosted session secret, extension CORS, and clear process-local SSE job failures
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -327,7 +329,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [gmail-filter 2026-11-21] Narrowed Gmail search and filtered fetched messages for job, internship, hiring, offer, and freelance context; paginate until 10 recent matches and verify empty/fewer-than-10 behavior.
 - [gmail-filter-3.12] Added deterministic bulk filtering, batched AI classification with fallback, and Gmail picker badges/filter count; covered digest, quiz, offer, recruiter, and timeout cases.
 - [gmail-filter-verify 2026-12-01] Verified digest/quiz filtering, offer/recruiter retention, single-batch classification, API failure fallbacks, route compatibility, and JS/Python syntax; tightened fallback against offer-letter webinar promos.
-- [persistence-profile-vault 2026-11-29] Encrypted Gmail OAuth cookies and made state verification stateless for cold starts; added refined Gmail search, profile-driven relevance, remote/local report storage APIs, and Profile/History/Saved UI. Browser localStorage remains the Vercel fallback without a database; stable SESSION_SECRET is required for server-side persistence.
+- [persistence-profile-vault 2026-11-29] Encrypted Gmail OAuth cookies and made state verification stateless for cold starts; added refined Gmail search, profile-driven relevance, remote/local report storage APIs, and Profile/History/Saved UI. Browser localStorage remains the hosted fallback without a database; stable SESSION_SECRET is required for server-side persistence.
 - [persistence-profile-vault-fix 2026-11-29] Clarified local/browser/database storage status, made expired Gmail sessions disconnect cleanly, and verified all backend suites, Python syntax, JavaScript syntax, ignore rules, and diff formatting.
 - [google-account-login 2026-11-30] Added Google OpenID login, an encrypted HttpOnly session cookie carrying account identity and Gmail tokens, account-matched Gmail authorization, account-scoped storage, guest fallback, and sign-in UI prompts.
 - [local-run 2026-11-30] Started the local FastAPI app and verified the home page, JavaScript, stylesheet, and auth status endpoint return HTTP 200.
@@ -335,7 +337,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [persistence-sync 2026-11-30] Made configured Postgres reports authoritative over browser cache, returned full report payloads, added saved_at migration/storage, and verified account-scoped sync tests. Live Supabase connection check returned a sanitized connection failure.
 - [persistence-sync-check 2026-11-30] Attempted a temporary saved-report write/read across two independent API clients; Supabase report creation returned HTTP 503, so live cross-browser sync could not be confirmed.
 - [persistence-sync-retest 2026-11-30] Supabase profile API reported Postgres/remote persistence enabled; separate clients read the same temporary saved report and full payload, then the test row was deleted.
-- [deployed-sync-diagnosis 2026-11-30] Confirmed account-scoped Postgres persistence is implemented; live Render profile/reports return 503 from Postgres access, while Vercel API routes return 500. Deployment environment/configuration must be repaired; no Gmail/Supabase Auth change is needed.
+- [deployed-sync-diagnosis 2026-11-30] Confirmed account-scoped Postgres persistence is implemented; live Render profile/reports return 503 from Postgres access, while an alternate serverless deployment returned 500. Deployment environment/configuration must be repaired; no Gmail/Supabase Auth change is needed.
 - [deployment-env-recheck 2026-11-30] Local profile/report APIs now return 200 with Postgres persistence enabled; Render still returns 503 for those endpoints while Google OAuth is configured. No local secret values were read or changed.
 - [screenshots 2026-11-30] Captured 13 desktop screenshots of the deployed app's home, report, profile, history, saved reports, sources drawer, How it Works, upload, and Gmail views; removed the temporary guest report afterward.
 - [stitch-ui 2026-11-30] Updated frontend/ (index.html, styles.css, app.js) to align with Google Stitch design tokens, compact Check offer CTA, and distinct UNVERIFIED/EVIDENCE FOUND/HIGH RISK verdict styling; committed and pushed frontend-only changes (cb5a251).
@@ -359,11 +361,14 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [gmail-body-classifier 2026-12-02] Passed cleaned Gmail body text and offer metadata to the batched classifier, required validated `is_offer` output before picker display, and tested HTML cleanup, application receipts, digests, and deterministic fallbacks.
 - [report-engine 2026-12-02] Added claim-specific search terms, evidence-to-claim relevance filters and cited-source-only reports; isolated offer-text red flags, flagged deceptive links, and verified profile fit, three-step advice, report state and Gmail regressions.
 - [gmail-allow-rules 2026-12-02] Expanded Gmail classifier instructions and deterministic allow rules for no-salary offers, attachment cues, freelance/trial work, selection/onboarding, while retaining narrow noise filters and fallback validation.
-- [firebase-deploy 2026-12-03] Added Cloud Run Dockerfile, Firebase Hosting rewrites and project placeholder, excluded local secrets from Docker context, and documented OAuth/session/Vercel deployment notes.
-- [vercel-runtime-diagnosis 2026-12-03] Confirmed live FUNCTION_INVOCATION_FAILED responses and missing checked-in Vercel entrypoint/config; identified import-time file and ephemeral-secret risks, but deployment logs are unavailable to prove the exact runtime exception.
-- [vercel-entrypoint-fix 2026-12-03] Configured the Vercel FastAPI entrypoint, hardened optional demo fallback loading, confirmed app/static/prompt paths are source-relative, updated the Vercel domain reference, and ran backend/frontend checks.
-- [deployment-configs 2026-12-03] Added Vercel function configuration alongside the tracked Firebase/Cloud Run Docker configs, set the Firebase default project to offercheck-3e689, and documented that Render remains active.
-- [deployment-config-removal 2026-12-03] Removed Firebase Hosting, Cloud Run, and Vercel config files, kept Render deployment intact, and updated deployment documentation.
+- [test-suite 2026-12-02] Moved backend test scripts into `backend/tests/`, added pytest orchestration and frontend save/unsave/SSE regressions, and expanded remote saved-report coverage to all verdicts.
+- [firebase-deploy 2026-12-03] Added alternate container/hosting configs, excluded local secrets from Docker context, and documented OAuth/session deployment notes; configs were later removed.
+- [hosted-runtime-diagnosis 2026-12-03] Confirmed live function invocation failures and missing checked-in serverless entrypoint/config; deployment logs were unavailable to prove the exact runtime exception.
+- [python-entrypoint-fix 2026-12-03] Configured a Python ASGI entrypoint, hardened optional demo fallback loading, confirmed app/static/prompt paths are source-relative, and ran backend/frontend checks.
+- [deployment-configs 2026-12-03] Added alternate serverless/hosting configs, selected the Firebase project, and documented that Render remained active; the configs were later removed.
+- [deployment-config-removal 2026-12-03] Removed alternate hosting/container configs, kept Render deployment intact, and updated deployment documentation.
+- [repo-hygiene 2026-12-03] Added root benchmark/screenshot ignore rules and removed the empty design-mockup directory.
+- [extension-readiness 2026-12-19] Added health monitoring, explicit hosted session-secret enforcement, extension-configurable CORS, and explicit SSE errors for process-local jobs; documented deployment and authentication constraints.
 
 ---
 

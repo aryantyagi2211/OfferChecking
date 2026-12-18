@@ -30,7 +30,17 @@ def check_session_secret_setup():
     with tempfile.TemporaryDirectory() as directory:
         env_file = Path(directory) / ".env"
         env_file.write_text("GEMINI_API_KEY=preserve-me\nSESSION_SECRET=\n", encoding="utf-8")
-        with patch.object(app_module, "ENV_FILE", env_file), patch.dict(os.environ, {"SESSION_SECRET": ""}):
+        with patch.object(app_module, "ENV_FILE", env_file), patch.dict(
+            os.environ,
+            {
+                "SESSION_SECRET": "",
+                "RENDER": "",
+                "VERCEL": "",
+                "K_SERVICE": "",
+                "DYNO": "",
+                "RAILWAY_ENVIRONMENT": "",
+            },
+        ):
             app_module.ensure_session_secret()
             generated = os.environ["SESSION_SECRET"]
             lines = env_file.read_text(encoding="utf-8").splitlines()
@@ -39,23 +49,20 @@ def check_session_secret_setup():
         assert lines[-1] == f"SESSION_SECRET={generated}"
 
 
-def check_vercel_session_secret_is_not_written_to_repo():
+def check_hosted_session_secret_is_required():
     with tempfile.TemporaryDirectory() as directory:
         env_file = Path(directory) / ".env"
-        with (
-            patch.object(app_module, "ENV_FILE", env_file),
-            patch.dict(os.environ, {
-                "SESSION_SECRET": "",
-                "VERCEL": "1",
-                "_OFFERCHECK_EPHEMERAL_SESSION_SECRET": "",
-            }),
+        with patch.object(app_module, "ENV_FILE", env_file), patch.dict(
+            os.environ,
+            {"SESSION_SECRET": "", "RENDER": "true"},
         ):
-            app_module.ensure_session_secret()
-            generated = os.environ["SESSION_SECRET"]
-            assert len(generated) >= 60
-            assert os.environ["_OFFERCHECK_EPHEMERAL_SESSION_SECRET"] == "1"
+            try:
+                app_module.ensure_session_secret()
+            except RuntimeError as error:
+                assert "SESSION_SECRET must be explicitly configured" in str(error)
+            else:
+                raise AssertionError("Hosted startup accepted a missing SESSION_SECRET")
             assert not env_file.exists()
-            assert gmail_oauth._session_secret() is None
 
 
 def check_expanded_gmail_search_terms():
@@ -209,7 +216,7 @@ def check_gmail_cookie_survives_cold_start():
         assert gmail_oauth._session_id_from_cookie(expired_cookie) is None
 
 
-def check_gmail_cookie_clears_securely_on_vercel():
+def check_gmail_cookie_clears_securely_on_hosted_runtime():
     with patch.dict(os.environ, {"VERCEL": "1", "GOOGLE_REDIRECT_URI": ""}):
         response = Response()
         gmail_oauth.clear_session_cookies(response)
@@ -469,10 +476,10 @@ async def check_google_login_and_account_isolation():
 
 async def run_gmail_oauth_checks():
     check_session_secret_setup()
-    check_vercel_session_secret_is_not_written_to_repo()
+    check_hosted_session_secret_is_required()
     check_google_oauth_config_file_lookup()
     check_gmail_cookie_survives_cold_start()
-    check_gmail_cookie_clears_securely_on_vercel()
+    check_gmail_cookie_clears_securely_on_hosted_runtime()
     test_config = {
         "SESSION_SECRET": "test-session-secret",
         "GOOGLE_CLIENT_ID": "test-client-id",

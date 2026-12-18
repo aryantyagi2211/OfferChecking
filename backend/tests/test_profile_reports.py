@@ -431,17 +431,30 @@ async def check_account_scoped_remote_sync():
             assert saved.status_code == 200 and saved.json()["stored"] is True
             assert saved_update_calls == []
             for report_id, verdict in (
+                ("report-remote", "HIGH_RISK"),
                 ("report-unverified", "UNVERIFIED"),
                 ("report-evidence", "NO_RED_FLAGS_FOUND"),
             ):
-                response = await first_browser.put(
-                    f"/api/reports/{report_id}",
-                    json={
-                        "report": {"headline": verdict, "verdict_level": verdict},
-                        "saved": False,
-                    },
+                report_payload = (
+                    full_report
+                    if report_id == "report-remote"
+                    else {"headline": verdict, "verdict_level": verdict, "sources": []}
                 )
-                assert response.status_code == 200
+                if report_id == "report-remote":
+                    save_response = saved
+                else:
+                    response = await first_browser.put(
+                        f"/api/reports/{report_id}",
+                        json={"report": report_payload, "saved": False},
+                    )
+                    assert response.status_code == 200
+                    response = await first_browser.post(
+                        f"/api/reports/{report_id}/save",
+                        json={"saved": True, "report": report_payload},
+                    )
+                    save_response = response
+                assert save_response.status_code == 200
+                assert save_response.json()["saved"] is True
 
             history = (await first_browser.get("/api/reports")).json()["reports"]
             assert {
@@ -450,7 +463,11 @@ async def check_account_scoped_remote_sync():
             saved_history = (await first_browser.get(
                 "/api/reports?saved_only=true"
             )).json()["reports"]
-            assert [item["id"] for item in saved_history] == ["report-remote"]
+            assert {item["id"] for item in saved_history} == {
+                "report-remote",
+                "report-unverified",
+                "report-evidence",
+            }
 
             synced_profile = (await second_browser.get("/api/profile")).json()
             synced_reports = (await second_browser.get("/api/reports")).json()
@@ -466,7 +483,20 @@ async def check_account_scoped_remote_sync():
             )
             assert unsaved.status_code == 200 and unsaved.json()["saved"] is False
             assert saved_update_calls == [("google-sub-1", "report-remote", False)]
-            assert (await first_browser.get("/api/reports?saved_only=true")).json()["reports"] == []
+            saved_after_unsave = (await first_browser.get(
+                "/api/reports?saved_only=true"
+            )).json()["reports"]
+            assert {item["id"] for item in saved_after_unsave} == {
+                "report-unverified",
+                "report-evidence",
+            }
+            synced_saved_after_unsave = (await second_browser.get(
+                "/api/reports?saved_only=true"
+            )).json()["reports"]
+            assert {item["id"] for item in synced_saved_after_unsave} == {
+                "report-unverified",
+                "report-evidence",
+            }
             remaining_history = (await first_browser.get("/api/reports")).json()["reports"]
             assert len(remaining_history) == 3
 

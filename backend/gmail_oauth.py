@@ -125,8 +125,6 @@ sessions: dict[str, GmailSession] = {}
 
 
 def _session_secret() -> bytes | None:
-    if os.getenv("_OFFERCHECK_EPHEMERAL_SESSION_SECRET") == "1":
-        return None
     value = os.getenv("SESSION_SECRET", "").strip()
     return value.encode("utf-8") if value else None
 
@@ -277,7 +275,16 @@ def authenticated_user_from_request(request: Request) -> dict[str, str] | None:
 
 def _cookie_is_secure(redirect_uri: str = "") -> bool:
     return (
-        os.getenv("VERCEL", "").lower() in {"1", "true"}
+        any(
+            os.getenv(marker)
+            for marker in (
+                "RENDER",
+                "VERCEL",
+                "K_SERVICE",
+                "DYNO",
+                "RAILWAY_ENVIRONMENT",
+            )
+        )
         or redirect_uri.lower().startswith("https://")
     )
 
