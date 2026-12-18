@@ -18,6 +18,7 @@ token_*.json
 /task.md
 /.github/copilot-instructions.md
 /docs/
+/assets/
 
 # Python
 .venv/
