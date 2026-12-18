@@ -134,6 +134,67 @@ function extractVisiblePageText(maxChars) {
       && element.getClientRects().length > 0;
   };
   const readText = (element) => (element.innerText || element.textContent || "").trim();
+  const pageResult = (pageText, source) => {
+    const normalized = pageText
+      .replace(/\u00a0/g, " ")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return {
+      text: normalized.slice(0, maxChars),
+      title: document.title || "",
+      url: window.location.href,
+      source,
+      truncated: normalized.length > maxChars
+    };
+  };
+
+  if (window.location.hostname.toLowerCase() === "mail.google.com") {
+    const subjects = Array.from(document.querySelectorAll("h2.hP"))
+      .filter(isVisible)
+      .map(readText)
+      .filter(Boolean);
+    const visibleBodies = Array.from(document.querySelectorAll(".a3s.aiL"))
+      .filter(isVisible)
+      .map(readText)
+      .filter(Boolean);
+    const expandedMessages = Array.from(
+      document.querySelectorAll('[role="listitem"][aria-expanded="true"]')
+    ).filter(isVisible);
+    const expandedBodies = expandedMessages
+      .map((message) => message.querySelector(".a3s.aiL, .ii.gt, [data-message-body]"))
+      .filter((element) => element && isVisible(element))
+      .map(readText)
+      .filter(Boolean);
+    const messageBodies = visibleBodies.length ? visibleBodies : expandedBodies;
+    const senderRoots = expandedMessages.length
+      ? expandedMessages
+      : Array.from(document.querySelectorAll(".a3s.aiL"))
+        .map((element) => element.closest(".adn, .gs, [role='listitem']"))
+        .filter(Boolean);
+    const senders = senderRoots
+      .flatMap((root) => Array.from(root.querySelectorAll(".gD[email]")))
+      .filter(isVisible)
+      .map((element) => {
+        const name = readText(element);
+        const address = element.getAttribute("email") || "";
+        return `From: ${name && name !== address ? `${name} <${address}>` : address || name}`;
+      })
+      .filter(Boolean);
+    const emailIsOpen = messageBodies.length > 0
+      || expandedMessages.length > 0
+      || subjects.length > 0;
+    if (!emailIsOpen) {
+      return pageResult("", "gmail_inbox");
+    }
+
+    return pageResult([
+      subjects.length ? `Subject: ${subjects[subjects.length - 1]}` : "",
+      ...senders,
+      messageBodies.join("\n\n")
+    ].filter(Boolean).join("\n\n"), "gmail_open_email");
+  }
+
   const gmailBodies = Array.from(document.querySelectorAll("div.a3s.aiL"))
     .filter(isVisible)
     .map(readText)
@@ -152,18 +213,7 @@ function extractVisiblePageText(maxChars) {
   const pageText = gmailFallbackBodies.length
     ? gmailFallbackBodies.join("\n\n")
     : contentCandidates[0] || document.body?.innerText || "";
-  const normalized = pageText
-    .replace(/\u00a0/g, " ")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  return {
-    text: normalized.slice(0, maxChars),
-    title: document.title || "",
-    url: window.location.href,
-    truncated: normalized.length > maxChars
-  };
+  return pageResult(pageText, "web_page");
 }
 
 function isRestrictedPage(url) {
@@ -224,7 +274,9 @@ async function readCurrentPage() {
     });
     const captured = result && result.result;
     if (!captured || typeof captured.text !== "string" || !captured.text.trim()) {
-      throw new Error("No readable page text was found. Try selecting the offer or using a screenshot.");
+      throw new Error(captured && captured.source === "gmail_inbox"
+        ? "Open a Gmail message first, or capture the screen."
+        : "No readable page text was found. Try selecting the offer or using a screenshot.");
     }
 
     setStatus("OfferCheck is finding the offer section…");
@@ -238,31 +290,47 @@ async function readCurrentPage() {
       body: JSON.stringify({
         text: captured.text,
         title: captured.title,
-        url: captured.url
+        url: captured.url,
+        truncated: captured.truncated
       }),
       signal: controller.signal
     });
-    if (!response.ok) {
-      throw new Error(readErrorBody(await response.text(), response.status));
+    const responseText = await response.text();
+    let extraction;
+    try {
+      extraction = JSON.parse(responseText);
+    } catch {
+      throw new Error(readErrorBody(responseText, response.status));
     }
-
-    const extraction = await response.json();
     if (
       !extraction
       || typeof extraction !== "object"
       || typeof extraction.is_offer !== "boolean"
       || typeof extraction.offer_text !== "string"
+      || typeof extraction.source !== "string"
+      || typeof extraction.reason !== "string"
     ) {
       throw new Error("OfferCheck returned an invalid page-extraction response.");
     }
     if (!extraction.is_offer) {
       readPageButton.classList.remove("is-captured");
       readPageButton.setAttribute("aria-pressed", "false");
-      const reason = typeof extraction.reason === "string" && extraction.reason.trim()
-        ? extraction.reason.trim()
-        : "No job, internship, or freelance offer found on this page.";
+      const reason = extraction.reason.trim()
+        || "No job, internship, or freelance offer found on this page.";
+      if ([
+        "extractor_error",
+        "extractor_unavailable",
+        "extractor_validation"
+      ].includes(extraction.source)) {
+        setStatus("OfferCheck could not confirm whether this is an offer.");
+        showInputError(`${reason} Paste the offer manually or capture the screen.`);
+        return;
+      }
       setStatus(`${reason} Paste text manually or use Capture screen.`);
       return;
+    }
+    if (!response.ok) {
+      throw new Error(readErrorBody(responseText, response.status));
     }
 
     const extractedText = extraction.offer_text.trim();

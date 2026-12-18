@@ -91,6 +91,9 @@ NOT_OFFER_MESSAGE = (
     "This doesn't look like a job, internship, or freelance offer. Open an offer "
     "email, letter, or job posting—or paste the offer text directly—and try again."
 )
+PAGE_EXTRACTION_UNAVAILABLE_REASON = (
+    "Could not reach the offer extractor. Paste the text manually or try again."
+)
 
 
 def cors_allowed_origins(environ: dict[str, str] | None = None) -> list[str]:
@@ -154,6 +157,7 @@ class ExtractOfferRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     url: str = Field(default="", max_length=2_048)
     title: str = Field(default="", max_length=500)
+    truncated: bool = False
 
 
 class ProfileEducation(BaseModel):
@@ -261,15 +265,26 @@ async def extract_offer_from_page_endpoint(payload: ExtractOfferRequest):
         return {
             "is_offer": False,
             "offer_text": "",
+            "source": "input",
             "reason": NO_PAGE_OFFER_REASON,
         }
     try:
-        return await extract_offer_from_page(payload.text, payload.url, payload.title)
-    except (httpx.HTTPError, RuntimeError) as error:
-        raise HTTPException(
+        return await extract_offer_from_page(
+            payload.text,
+            payload.url,
+            payload.title,
+            payload.truncated,
+        )
+    except (httpx.HTTPError, RuntimeError):
+        return JSONResponse(
             status_code=503,
-            detail="Offer extraction is temporarily unavailable. Please try again.",
-        ) from error
+            content={
+                "is_offer": False,
+                "offer_text": "",
+                "source": "extractor_unavailable",
+                "reason": PAGE_EXTRACTION_UNAVAILABLE_REASON,
+            },
+        )
 
 
 ANALYSIS_JOB_TTL_SECONDS = 15 * 60

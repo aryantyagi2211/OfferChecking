@@ -222,6 +222,58 @@ test("Extension verdict labels normalize current and legacy values", () => {
   }
 });
 
+test("Read page scopes Gmail capture to the open message, not inbox chrome", () => {
+  const sender = {
+    innerText: "Campus Hiring",
+    getAttribute: name => name === "email" ? "careers@example.test" : null,
+    getClientRects: () => [1]
+  };
+  const senderRoot = {
+    querySelectorAll: selector => selector === ".gD[email]" ? [sender] : []
+  };
+  const emailBody = {
+    innerText: "Congratulations, your internship offer is attached. Stipend Rs 18,000.",
+    textContent: "",
+    getClientRects: () => [1],
+    closest: () => senderRoot
+  };
+  const subject = {
+    innerText: "Your Data Intern selection",
+    textContent: "",
+    getClientRects: () => [1]
+  };
+  const context = {
+    document: {
+      title: "Gmail",
+      body: { innerText: "Inbox sidebar, chat, meet, and unrelated message previews." },
+      querySelectorAll(selector) {
+        if (selector === "h2.hP") return [subject];
+        if (selector === ".a3s.aiL") return [emailBody];
+        return [];
+      }
+    },
+    window: {
+      location: {
+        hostname: "mail.google.com",
+        href: "https://mail.google.com/mail/u/0/#inbox/thread-123"
+      },
+      getComputedStyle: () => ({ display: "block", visibility: "visible" })
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "extractVisiblePageText")}\nglobalThis.capture = extractVisiblePageText;`,
+    context
+  );
+  const captured = context.capture(20000);
+
+  assert.equal(captured.source, "gmail_open_email");
+  assert.match(captured.text, /Subject: Your Data Intern selection/);
+  assert.match(captured.text, /From: Campus Hiring <careers@example\.test>/);
+  assert.match(captured.text, /internship offer is attached/);
+  assert.doesNotMatch(captured.text, /Inbox sidebar|unrelated message previews/);
+});
+
 test("Save report is visible across all verdicts", () => {
   const { context, getElementById } = makeContext();
   for (const verdict of ["HIGH_RISK", "UNVERIFIED", "NO_RED_FLAGS_FOUND"]) {
