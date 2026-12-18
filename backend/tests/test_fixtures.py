@@ -541,6 +541,7 @@ async def check_image_upload_sse_flow():
     originals = {
         "gemini_extract_image": app_module.gemini_extract_image,
         "extract_offer": app_module.extract_offer,
+        "classify_gmail_candidates": app_module.classify_gmail_candidates,
         "investigate": app_module.investigate,
         "compose_report": app_module.compose_report,
     }
@@ -572,6 +573,10 @@ async def check_image_upload_sse_flow():
         assert text == extracted_text
         return offer, False
 
+    async def accept_offer(candidates):
+        assert candidates[0]["body"] == extracted_text
+        return {"analysis-input": {"is_offer": True}}
+
     async def fake_investigate(company, role, website_url, company_domain, progress, **kwargs):
         await progress({
             "type": "step",
@@ -597,6 +602,7 @@ async def check_image_upload_sse_flow():
 
     app_module.gemini_extract_image = fake_vision
     app_module.extract_offer = fake_extract
+    app_module.classify_gmail_candidates = accept_offer
     app_module.investigate = fake_investigate
     app_module.compose_report = fake_report
     try:
@@ -640,7 +646,7 @@ async def check_image_upload_sse_flow():
         else:
             os.environ["EXTRACT_MODEL"] = original_model
 
-    print("image_upload_sse: JPEG accepted; vision extraction, live evidence and report event passed")
+    print("image_upload_sse: JPEG accepted; offer filter, vision extraction and report event passed")
 
 
 asyncio.run(check_image_upload_sse_flow())
@@ -867,7 +873,7 @@ async def check_document_offer_filter():
 asyncio.run(check_document_offer_filter())
 
 
-async def check_non_offer_upload_sse_error():
+async def check_non_offer_upload_sse_result():
     original_vision = app_module.gemini_extract_image
     original_model = os.environ.get("EXTRACT_MODEL")
     os.environ["EXTRACT_MODEL"] = "test-extract-model"
@@ -893,8 +899,15 @@ async def check_non_offer_upload_sse_error():
             for line in stream.text.splitlines()
             if line.startswith("data: ")
         ]
-        error = next(event for event in events if event["type"] == "error")
-        assert error["message"] == llm_module.NO_JOB_OFFER_MESSAGE
+        result = next(event for event in events if event["type"] == "not_offer")
+        assert result["title"] == app_module.NOT_OFFER_TITLE
+        assert result["message"] == app_module.NOT_OFFER_MESSAGE
+        assert any(
+            event["type"] == "step"
+            and event["id"] == "reading"
+            and event["status"] == "done"
+            for event in events
+        )
         assert not any(event["type"] == "report" for event in events)
     finally:
         app_module.gemini_extract_image = original_vision
@@ -903,7 +916,60 @@ async def check_non_offer_upload_sse_error():
         else:
             os.environ["EXTRACT_MODEL"] = original_model
 
-    print("non_offer_upload: clear SSE error returned without analyzing page chrome")
+    print("non_offer_upload: structured non-offer SSE result returned without scoring")
 
 
-asyncio.run(check_non_offer_upload_sse_error())
+asyncio.run(check_non_offer_upload_sse_result())
+
+
+async def check_non_offer_text_sse_result():
+    original_classifier = app_module.classify_gmail_candidates
+    original_extract = app_module.extract_offer
+    original_investigate = app_module.investigate
+    classifier_calls = []
+    unrelated_text = "Weekly newsletter: this week in science, weather and community events."
+
+    async def reject_non_offer(candidates):
+        classifier_calls.append(candidates[0]["body"])
+        return {"analysis-input": {"is_offer": False}}
+
+    async def unexpected_extract(*args, **kwargs):
+        raise AssertionError("A non-offer input must not reach offer extraction.")
+
+    async def unexpected_investigate(*args, **kwargs):
+        raise AssertionError("A non-offer input must not reach investigation.")
+
+    app_module.classify_gmail_candidates = reject_non_offer
+    app_module.extract_offer = unexpected_extract
+    app_module.investigate = unexpected_investigate
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app_module.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.post("/analyze", data={"text": unrelated_text})
+            assert response.status_code == 202
+            stream = await client.get(f"/stream/{response.json()['job_id']}")
+
+        events = [
+            json.loads(line[6:])
+            for line in stream.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        result = next(event for event in events if event["type"] == "not_offer")
+        assert result == {
+            "type": "not_offer",
+            "title": app_module.NOT_OFFER_TITLE,
+            "message": app_module.NOT_OFFER_MESSAGE,
+        }
+        assert classifier_calls == [unrelated_text]
+        assert not any(event["type"] == "report" for event in events)
+    finally:
+        app_module.classify_gmail_candidates = original_classifier
+        app_module.extract_offer = original_extract
+        app_module.investigate = original_investigate
+
+    print("non_offer_text: structured result returned before extraction or investigation")
+
+
+asyncio.run(check_non_offer_text_sse_result())

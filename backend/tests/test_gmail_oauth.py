@@ -665,6 +665,10 @@ async def run_gmail_oauth_checks():
                     assert "Role: Data Intern" in text
                     return ExtractedOffer(company="Example", role="Data Intern"), False
 
+                async def accept_analysis_offer(candidates):
+                    assert "Role: Data Intern" in candidates[0]["body"]
+                    return {"analysis-input": {"is_offer": True}}
+
                 async def fake_investigate(company, role, website, domain, progress, **kwargs):
                     return []
 
@@ -683,6 +687,7 @@ async def run_gmail_oauth_checks():
 
                 with (
                     patch.object(app_module, "extract_offer", fake_extract_offer),
+                    patch.object(app_module, "classify_gmail_candidates", accept_analysis_offer),
                     patch.object(app_module, "investigate", fake_investigate),
                     patch.object(app_module, "process_evidence", lambda groups, offer: []),
                     patch.object(app_module, "build_findings", lambda offer, evidence, text: ([], [], "UNVERIFIED")),

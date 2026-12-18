@@ -30,8 +30,10 @@ if __package__:
         load_gmail_offer_text,
         router as gmail_router,
     )
+    from .gmail_filter import classify_gmail_candidates
     from .investigator import investigate
     from .llm import (
+        NoJobOfferDetected,
         extract_offer_text_from_document,
         gemini_extract_image,
         validate_offer_text,
@@ -51,8 +53,10 @@ else:
         load_gmail_offer_text,
         router as gmail_router,
     )
+    from gmail_filter import classify_gmail_candidates
     from investigator import investigate
     from llm import (
+        NoJobOfferDetected,
         extract_offer_text_from_document,
         gemini_extract_image,
         validate_offer_text,
@@ -74,6 +78,11 @@ SSE_HEADERS = {
     "Cache-Control": "no-cache",
     "X-Accel-Buffering": "no",
 }
+NOT_OFFER_TITLE = "Not an offer letter"
+NOT_OFFER_MESSAGE = (
+    "This doesn't look like a job, internship, or freelance offer. Open an offer "
+    "email, letter, or job posting—or paste the offer text directly—and try again."
+)
 
 
 def cors_allowed_origins(environ: dict[str, str] | None = None) -> list[str]:
@@ -480,8 +489,11 @@ async def normalize_upload_data(
         model = os.getenv("EXTRACT_MODEL")
         if not model:
             raise HTTPException(status_code=500, detail="EXTRACT_MODEL is not configured")
-        text = await gemini_extract_image(data, content_type, model)
-        return validate_offer_text(text), []
+        try:
+            text = await gemini_extract_image(data, content_type, model)
+            return validate_offer_text(text), []
+        except NoJobOfferDetected:
+            return "", []
 
     if content_type == "application/pdf" or filename.endswith(".pdf"):
         try:
@@ -493,12 +505,18 @@ async def normalize_upload_data(
             model = os.getenv("EXTRACT_MODEL")
             if not model:
                 raise HTTPException(status_code=500, detail="EXTRACT_MODEL is not configured")
-            text = await gemini_extract_image(data, "application/pdf", model)
-            return validate_offer_text(text), []
+            try:
+                text = await gemini_extract_image(data, "application/pdf", model)
+                return validate_offer_text(text), []
+            except NoJobOfferDetected:
+                return "", []
         model = os.getenv("EXTRACT_MODEL")
         if not model:
             raise HTTPException(status_code=500, detail="EXTRACT_MODEL is not configured")
-        return await extract_offer_text_from_document(text, model), []
+        try:
+            return await extract_offer_text_from_document(text, model), []
+        except NoJobOfferDetected:
+            return "", []
 
     if filename.endswith(".eml") or content_type == "message/rfc822":
         message = email.message_from_bytes(data, policy=email.policy.default)
@@ -507,7 +525,10 @@ async def normalize_upload_data(
         model = os.getenv("EXTRACT_MODEL")
         if not model:
             raise HTTPException(status_code=500, detail="EXTRACT_MODEL is not configured")
-        offer_text = await extract_offer_text_from_document(body_text, model)
+        try:
+            offer_text = await extract_offer_text_from_document(body_text, model)
+        except NoJobOfferDetected:
+            return "", []
         header_values = {
             "From": str(message.get("From", "")),
             "Reply-To": str(message.get("Reply-To", "")),
@@ -521,6 +542,14 @@ async def normalize_upload_data(
         )
 
     raise HTTPException(status_code=415, detail="File must be PNG, JPEG, WebP, PDF or .eml")
+
+
+def not_offer_event() -> dict[str, str]:
+    return {
+        "type": "not_offer",
+        "title": NOT_OFFER_TITLE,
+        "message": NOT_OFFER_MESSAGE,
+    }
 
 
 @app.post("/analyze", response_model=AnalyzeResponse, status_code=202)
@@ -673,22 +702,71 @@ async def stream(job_id: str):
                     upload["content_type"],
                 )
             if not offer_text.strip():
-                raise HTTPException(status_code=422, detail="Offer text is required")
+                yield encode({
+                    "type": "step",
+                    "id": "reading",
+                    "label": "No offer text detected",
+                    "status": "done",
+                    "query": "",
+                })
+                yield encode(not_offer_event())
+                return
             if len(offer_text) > MAX_OFFER_TEXT_CHARS:
                 raise HTTPException(
                     status_code=413,
                     detail=f"Extracted offer text must be {MAX_OFFER_TEXT_CHARS:,} characters or fewer.",
                 )
-            offer, used_demo_fallback = await extract_offer(offer_text, job["hints"])
             yield encode({
                 "type": "step",
                 "id": "reading",
                 "label": (
-                    "Using cached demo details"
-                    if used_demo_fallback
-                    else "Text extracted from attachment" if has_file
+                    "Text extracted from attachment" if has_file
                     else "Reading the offer"
                 ),
+                "status": "done",
+                "query": "",
+            })
+            yield encode({
+                "type": "step",
+                "id": "offer_filter",
+                "label": "Checking whether this is a job or work offer",
+                "status": "running",
+                "query": "",
+            })
+            classification = await classify_gmail_candidates([{
+                "id": "analysis-input",
+                "subject": "",
+                "body": offer_text,
+                "attachment_names": (
+                    [job["file"]["filename"]]
+                    if has_file and job["file"]["filename"]
+                    else []
+                ),
+            }])
+            is_offer = classification.get("analysis-input", {}).get("is_offer") is True
+            yield encode({
+                "type": "step",
+                "id": "offer_filter",
+                "label": "Offer check complete",
+                "status": "done",
+                "query": "",
+            })
+            if not is_offer:
+                yield encode(not_offer_event())
+                return
+
+            yield encode({
+                "type": "step",
+                "id": "reading",
+                "label": "Extracting offer details",
+                "status": "running",
+                "query": "",
+            })
+            offer, used_demo_fallback = await extract_offer(offer_text, job["hints"])
+            yield encode({
+                "type": "step",
+                "id": "reading",
+                "label": "Using cached demo details" if used_demo_fallback else "Offer details extracted",
                 "status": "done",
                 "query": "",
             })

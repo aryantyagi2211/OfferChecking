@@ -137,6 +137,7 @@ function makeContext() {
     "loadReportLists",
     "formatReportDate",
     "connectLiveSteps",
+    "renderNotOfferResult",
     "renderLiveReport",
     "toggleReportSaved",
     "sendOfferCheckExtensionMessage",
@@ -145,7 +146,7 @@ function makeContext() {
     "savePendingExtensionReportIfAuthenticated"
   ].map(name => getFunctionSource(appSource, name));
   vm.runInContext(
-    `${sources.join("\n")}\nglobalThis.testApi = { normalizeVerdictLevel, verdictPresentation, verdictName, loadReportLists, connectLiveSteps, renderLiveReport, toggleReportSaved, importExtensionReportHandoff, readPendingExtensionReport, savePendingExtensionReportIfAuthenticated };`,
+    `${sources.join("\n")}\nglobalThis.testApi = { normalizeVerdictLevel, verdictPresentation, verdictName, loadReportLists, connectLiveSteps, renderNotOfferResult, renderLiveReport, toggleReportSaved, importExtensionReportHandoff, readPendingExtensionReport, savePendingExtensionReportIfAuthenticated };`,
     context
   );
   return { context, elements, getElementById, localStorageValues };
@@ -321,6 +322,41 @@ test("Malformed SSE payload ends Checking instead of leaving the UI stuck", () =
   assert.equal(context.analysisRunning, false);
   assert.equal(context.stream.closed, true);
   assert.match(getElementById("errorNote").textContent, /try again/i);
+});
+
+test("Non-offer SSE result shows an informational state without a report", () => {
+  const { context, getElementById } = makeContext();
+  class MockEventSource {
+    static CLOSED = 2;
+    constructor() {
+      this.listeners = new Map();
+      this.readyState = 1;
+      this.closed = false;
+      context.stream = this;
+    }
+    addEventListener(name, callback) { this.listeners.set(name, callback); }
+    close() { this.closed = true; }
+    dispatch(name, event = {}) { this.listeners.get(name)(event); }
+  }
+  context.EventSource = MockEventSource;
+  context.window.EventSource = MockEventSource;
+  context.testApi.connectLiveSteps("job-not-offer");
+  context.stream.dispatch("message", {
+    data: JSON.stringify({
+      type: "not_offer",
+      title: "Not an offer letter",
+      message: "This doesn't look like a job, internship, or freelance offer."
+    })
+  });
+
+  assert.equal(context.analysisRunning, false);
+  assert.equal(context.stream.closed, true);
+  assert.equal(context.activeView, "report");
+  assert.equal(getElementById("notOfferView").classList.contains("hidden"), false);
+  assert.equal(context.resultView.classList.contains("hidden"), true);
+  assert.equal(getElementById("reportHeading").textContent, "Not an offer letter");
+  assert.equal(getElementById("notOfferTitle").textContent, "Not an offer letter");
+  assert.equal(getElementById("toggleSaveCurrentReport").classList.contains("hidden"), true);
 });
 
 test("Extension handoff imports a pending report and saves it after sign-in", async () => {

@@ -6,8 +6,11 @@ const REQUEST_TIMEOUT_MS = 180000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_PAGE_TEXT_CHARS = 20000;
 const ALLOWED_FILE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const OFFER_PAGE_CUE_RE = /\b(?:job offer|offer letter|internship|stipend|salary|ctc|compensation|joining date|start date|recruiter|hiring|freelance role|employment|position|vacancy)\b/i;
 
 const form = document.getElementById("offerForm");
+const inputView = document.getElementById("inputView");
+const reportView = document.getElementById("reportView");
 const offerText = document.getElementById("offerText");
 const offerFile = document.getElementById("offerFile");
 const imagePreview = document.getElementById("imagePreview");
@@ -22,6 +25,8 @@ const progressPanel = document.getElementById("progressPanel");
 const progressList = document.getElementById("progressList");
 const resultPanel = document.getElementById("resultPanel");
 const errorMessage = document.getElementById("errorMessage");
+const inputErrorMessage = document.getElementById("inputErrorMessage");
+const notOfferPanel = document.getElementById("notOfferPanel");
 const saveReportButton = document.getElementById("saveReportButton");
 const saveStatus = document.getElementById("saveStatus");
 const readPageButton = document.getElementById("readPageButton");
@@ -29,6 +34,8 @@ const captureScreenButton = document.getElementById("captureScreenButton");
 let selectedImage = null;
 let imagePreviewUrl = null;
 let currentReport = null;
+let analysisController = null;
+let analysisCancelled = false;
 
 function setStatus(message) {
   statusMessage.textContent = message;
@@ -73,7 +80,9 @@ function clearResult() {
   currentReport = null;
   resultPanel.hidden = true;
   errorMessage.hidden = true;
+  inputErrorMessage.hidden = true;
   progressPanel.hidden = true;
+  notOfferPanel.hidden = true;
   progressPanel.classList.remove("is-complete");
   progressList.replaceChildren();
   saveReportButton.disabled = false;
@@ -85,6 +94,21 @@ function clearResult() {
 function showError(message) {
   errorMessage.textContent = message;
   errorMessage.hidden = false;
+}
+
+function showInputError(message) {
+  inputErrorMessage.textContent = message;
+  inputErrorMessage.hidden = false;
+}
+
+function showReportView() {
+  inputView.hidden = true;
+  reportView.hidden = false;
+}
+
+function showInputView() {
+  reportView.hidden = true;
+  inputView.hidden = false;
 }
 
 async function loadSelectedText() {
@@ -181,7 +205,7 @@ function setSelectedImage(file) {
 
 async function readCurrentPage() {
   readPageButton.disabled = true;
-  errorMessage.hidden = true;
+  inputErrorMessage.hidden = true;
   setStatus("Reading visible page text…");
 
   try {
@@ -203,10 +227,13 @@ async function readCurrentPage() {
     const shortened = captured.truncated
       ? ` (shortened from ${captured.originalLength.toLocaleString()} characters)`
       : "";
-    setStatus(`Captured ${captured.text.length.toLocaleString()} characters from current page${shortened}.`);
+    const offerHint = OFFER_PAGE_CUE_RE.test(captured.text)
+      ? ""
+      : " This page may not contain offer details, but you can still edit and submit it.";
+    setStatus(`Captured ${captured.text.length.toLocaleString()} characters from current page${shortened}.${offerHint}`);
   } catch (error) {
     setStatus("Could not read this page.");
-    showError(error instanceof Error
+    showInputError(error instanceof Error
       ? error.message
       : "Page reading failed. Chrome may block access on this page.");
   } finally {
@@ -232,7 +259,7 @@ function imageFileFromDataUrl(dataUrl) {
 
 async function captureCurrentScreen() {
   captureScreenButton.disabled = true;
-  errorMessage.hidden = true;
+  inputErrorMessage.hidden = true;
   setStatus("Capturing the visible tab…");
 
   try {
@@ -248,7 +275,7 @@ async function captureCurrentScreen() {
     setStatus("Screen captured. Review the preview; it will be sent when you check the offer.");
   } catch (error) {
     setStatus("Could not capture this screen.");
-    showError(error instanceof Error
+    showInputError(error instanceof Error
       ? error.message
       : "Chrome could not capture this tab. Try a regular webpage.");
   } finally {
@@ -350,6 +377,7 @@ function reportId() {
 }
 
 function renderReport(report) {
+  notOfferPanel.hidden = true;
   currentReport = {
     ...report,
     report_id: report.report_id || reportId(),
@@ -459,6 +487,17 @@ function renderReport(report) {
     verdict.level !== "NO_RED_FLAGS_FOUND";
   resultPanel.hidden = false;
   resultPanel.scrollIntoView({ block: "nearest" });
+}
+
+function renderNotOfferResult(title, message) {
+  currentReport = null;
+  resultPanel.hidden = true;
+  progressPanel.hidden = true;
+  errorMessage.hidden = true;
+  document.getElementById("notOfferTitle").textContent = title;
+  document.getElementById("notOfferMessage").textContent = message;
+  notOfferPanel.hidden = false;
+  notOfferPanel.scrollIntoView({ block: "nearest" });
 }
 
 function setSaveStatus(message, kind = "") {
@@ -583,23 +622,26 @@ async function analyzeOffer() {
   const text = offerText.value.trim();
   const file = selectedImage;
   if (!text && !file) {
-    showError("Paste offer text or choose a screenshot first.");
+    showInputError("Paste offer text or choose a screenshot first.");
     offerText.focus();
     return;
   }
   if (file && !ALLOWED_FILE_TYPES.has(file.type)) {
-    showError("Choose a PNG, JPEG or WebP screenshot.");
+    showInputError("Choose a PNG, JPEG or WebP screenshot.");
     return;
   }
   if (file && file.size > MAX_FILE_BYTES) {
-    showError("The screenshot must be 10 MB or smaller.");
+    showInputError("The screenshot must be 10 MB or smaller.");
     return;
   }
 
   clearResult();
+  showReportView();
   setBusy(true);
   setStatus("Connecting to OfferCheck. Render may be waking up; this can take a few minutes.");
   const controller = new AbortController();
+  analysisController = controller;
+  analysisCancelled = false;
   let timedOut = false;
   const timeoutId = window.setTimeout(() => {
     timedOut = true;
@@ -640,7 +682,7 @@ async function analyzeOffer() {
       throw new Error(readErrorBody(responseText, streamResponse.status));
     }
 
-    let receivedReport = false;
+    let receivedTerminalResult = false;
     const steps = new Map();
     await consumeSse(streamResponse, (event) => {
       if (event.type === "step") {
@@ -652,16 +694,30 @@ async function analyzeOffer() {
         delete report.type;
         renderReport(report);
         progressPanel.classList.add("is-complete");
-        receivedReport = true;
+        receivedTerminalResult = true;
         setStatus("Analysis complete.");
+      } else if (event.type === "not_offer") {
+        if (
+          event.title !== "Not an offer letter"
+          || typeof event.message !== "string"
+          || !event.message.trim()
+        ) {
+          throw new Error("OfferCheck returned an invalid non-offer result.");
+        }
+        renderNotOfferResult(event.title, event.message);
+        receivedTerminalResult = true;
+        setStatus("This input does not appear to be an offer.");
       }
     });
-    if (!receivedReport) throw new Error("The live stream ended before a report arrived. Please retry.");
+    if (!receivedTerminalResult) throw new Error("The live stream ended before a result arrived. Please retry.");
   } catch (error) {
-    showError(networkErrorMessage(error, timedOut));
-    setStatus("Analysis did not complete.");
+    if (!analysisCancelled) {
+      showError(networkErrorMessage(error, timedOut));
+      setStatus("Analysis did not complete.");
+    }
   } finally {
     window.clearTimeout(timeoutId);
+    if (analysisController === controller) analysisController = null;
     setBusy(false);
   }
 }
@@ -673,6 +729,17 @@ form.addEventListener("submit", (event) => {
 
 readPageButton.addEventListener("click", () => {
   void readCurrentPage();
+});
+
+document.getElementById("backToInputButton").addEventListener("click", () => {
+  if (analysisController) {
+    analysisCancelled = true;
+    analysisController.abort();
+    setStatus("Analysis stopped. Your offer text and screenshot are still here.");
+  }
+  errorMessage.hidden = true;
+  showInputView();
+  setBusy(false);
 });
 
 captureScreenButton.addEventListener("click", () => {
@@ -689,7 +756,7 @@ offerFile.addEventListener("change", () => {
   const file = offerFile.files && offerFile.files[0];
   setSelectedImage(file || null);
   if (file) {
-    errorMessage.hidden = true;
+    inputErrorMessage.hidden = true;
     setStatus("Screenshot selected. It will be sent when you check the offer.");
   }
 });

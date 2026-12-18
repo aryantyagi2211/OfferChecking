@@ -33,6 +33,7 @@
         </div>
       </header>
 
+      <section id="inputView" class="input-view">
       <section class="input-card" aria-labelledby="inputHeading">
         <div class="section-heading">
           <div>
@@ -102,8 +103,17 @@
         <p id="statusMessage">Paste an offer or select text on a page, then right-click it.</p>
       </section>
 
-      <p id="errorMessage" class="error-message" role="alert" hidden></p>
+      <p id="inputErrorMessage" class="error-message" role="alert" hidden></p>
+      </section>
 
+      <section id="reportView" class="report-view" hidden>
+      <div class="report-navigation">
+        <button id="backToInputButton" class="back-button" type="button" aria-label="Back to offer input">
+          <span aria-hidden="true">←</span> Back
+        </button>
+        <span class="report-view-label">OFFER REVIEW</span>
+      </div>
+      <p id="errorMessage" class="error-message" role="alert" hidden></p>
       <section id="progressPanel" class="progress-panel" aria-label="Analysis progress" hidden>
         <div class="progress-heading">
           <span class="progress-spinner" aria-hidden="true"></span>
@@ -113,6 +123,15 @@
           </div>
         </div>
         <ol id="progressList"></ol>
+      </section>
+
+      <section id="notOfferPanel" class="not-offer-panel" aria-live="polite" hidden>
+        <span class="not-offer-icon" aria-hidden="true">i</span>
+        <div>
+          <p class="eyebrow">INPUT CHECK</p>
+          <h2 id="notOfferTitle">Not an offer letter</h2>
+          <p id="notOfferMessage"></p>
+        </div>
       </section>
 
       <section id="resultPanel" class="result-panel" aria-live="polite" hidden>
@@ -168,6 +187,7 @@
           <a class="website-link" href="https://offercheck-lfok.onrender.com/" target="_blank" rel="noopener noreferrer">Open full report</a>
         </div>
         <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
+      </section>
       </section>
     </main>
   </body>

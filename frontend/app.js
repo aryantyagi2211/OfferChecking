@@ -612,6 +612,9 @@ async function showReport(file = attachedFile) {
   currentReport = null;
   reportAvailable = true;
   resultView.classList.add("hidden");
+  document.getElementById("notOfferView").classList.add("hidden");
+  document.getElementById("reportHeading").textContent = "Your report";
+  document.getElementById("toggleSaveCurrentReport").classList.add("hidden");
   setActiveView("report");
   setAnalysisRunning(true);
   try {
@@ -849,6 +852,7 @@ function clearFileAttachment() {
 function renderProgress() {
   const steps = [
     ["reading", "Reading the offer", "Waiting", "running"],
+    ["offer_filter", "Checking whether this is a job or work offer", "Waiting", "waiting"],
     ["writing", "Writing your result", "Waiting", "waiting"]
   ];
   document.getElementById("progressSteps").innerHTML = steps.map(([id, label, detail, status]) => `
@@ -914,7 +918,14 @@ function connectLiveSteps(jobId) {
         }
         return failStream(message.message);
       }
-      if (!["step", "report"].includes(message.type)) return malformedMessage();
+      if (!["step", "report", "not_offer"].includes(message.type)) return malformedMessage();
+      if (message.type === "not_offer" && (
+        message.title !== "Not an offer letter"
+        || typeof message.message !== "string"
+        || !message.message.trim()
+      )) {
+        return malformedMessage();
+      }
       if (message.type === "step" && (
         typeof message.id !== "string"
         || !/^[a-z][a-z0-9_]{0,40}$/.test(message.id)
@@ -947,7 +958,7 @@ function connectLiveSteps(jobId) {
           : "extracting");
       }
       let existing = document.querySelector(`[data-step="${message.id}"]`);
-      if (!existing && message.id.startsWith("search_")) {
+      if (!existing && (message.id.startsWith("search_") || message.id === "offer_filter")) {
         existing = document.createElement("div");
         existing.className = "progress-step";
         existing.dataset.step = message.id;
@@ -982,6 +993,18 @@ function connectLiveSteps(jobId) {
         failStream("The report could not be displayed. Your offer is still here—please try again.");
       }
     }
+    if (message.type === "not_offer") {
+      finished = true;
+      clearReconnectTimer();
+      stream.close();
+      try {
+        renderNotOfferResult(message.title, message.message);
+      } catch (error) {
+        console.error("Could not render the input check result.", error);
+        finished = false;
+        failStream("The input check could not be displayed. Your offer is still here—please try again.");
+      }
+    }
   });
   stream.addEventListener("error", () => {
     if (finished) return;
@@ -997,6 +1020,23 @@ function connectLiveSteps(jobId) {
   });
 }
 
+function renderNotOfferResult(title, message) {
+  currentReport = null;
+  currentReportId = "";
+  reportAvailable = true;
+  setAnalysisRunning(false);
+  investigatingView.classList.add("hidden");
+  resultView.classList.add("hidden");
+  document.getElementById("toggleSaveCurrentReport").classList.add("hidden");
+  document.getElementById("captureStatus").classList.add("hidden");
+  document.getElementById("reportHeading").textContent = title;
+  document.getElementById("notOfferTitle").textContent = title;
+  document.getElementById("notOfferMessage").textContent = message;
+  document.getElementById("notOfferView").classList.remove("hidden");
+  if (attachedFile) updateFileAttachmentStatus("Not an offer");
+  setActiveView("report");
+}
+
 function renderLiveReport(report, shouldPersist = true) {
   report.report_id = report.report_id || createReportId();
   report.created_at = report.created_at || new Date().toISOString();
@@ -1005,6 +1045,8 @@ function renderLiveReport(report, shouldPersist = true) {
   reportAvailable = true;
   setActiveView("report");
   setAnalysisRunning(false);
+  document.getElementById("notOfferView").classList.add("hidden");
+  document.getElementById("reportHeading").textContent = "Your report";
   clearFileAttachment();
   document.getElementById("captureStatus").classList.add("hidden");
   const fallbackNote = document.getElementById("demoFallbackNote");
@@ -1830,6 +1872,9 @@ document.getElementById("checkButton").addEventListener("click", () => {
     return;
   }
   showReport(attachedFile);
+});
+document.getElementById("notOfferBackButton").addEventListener("click", () => {
+  setActiveView("home");
 });
 
 document.querySelectorAll("[data-preset]").forEach(button => {

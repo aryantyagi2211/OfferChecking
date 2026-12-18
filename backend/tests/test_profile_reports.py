@@ -512,6 +512,10 @@ async def check_analysis_includes_relevance():
     async def fake_extract_offer(text, hints):
         return ExtractedOffer(company="Example", role="Data Analyst"), False
 
+    async def accept_offer(candidates):
+        assert candidates[0]["body"] == "Data Analyst internship with Python and SQL"
+        return {"analysis-input": {"is_offer": True}}
+
     async def fake_investigate(company, role, website, domain, progress, **kwargs):
         investigation_inputs.update(kwargs)
         return []
@@ -543,6 +547,7 @@ async def check_analysis_includes_relevance():
     ) as client:
         with (
             patch.object(app_module, "extract_offer", fake_extract_offer),
+            patch.object(app_module, "classify_gmail_candidates", accept_offer),
             patch.object(app_module, "investigate", fake_investigate),
             patch.object(app_module, "process_evidence", lambda groups, offer: []),
             patch.object(app_module, "build_findings", lambda offer, evidence, text: ([], [], "UNVERIFIED")),

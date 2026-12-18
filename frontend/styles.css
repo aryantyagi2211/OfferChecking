@@ -133,6 +133,33 @@ button { cursor: pointer; }
   color: #b45309;
 }
 
+.not-offer-view {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  border: 1px solid #fcd34d;
+  border-radius: 14px;
+  background: #fffbeb;
+  padding: 22px;
+}
+.not-offer-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #fcd34d;
+  border-radius: 11px;
+  background: #fef3c7;
+  color: #b45309;
+}
+.not-offer-icon .material-symbols-outlined { font-size: 21px; }
+.not-offer-copy { min-width: 0; }
+.not-offer-copy .eyebrow { color: #a16207; }
+.not-offer-copy h2 { margin: 0 0 7px; color: #7c3e08; font-size: 19px; }
+.not-offer-copy p:not(.eyebrow) { margin: 0; color: #6b5b3e; font-size: 13px; line-height: 1.6; }
+.not-offer-copy button { margin-top: 15px; }
+
 /* Verdict Card — 3 Stitch states */
 .verdict-card {
   border-radius: 12px;

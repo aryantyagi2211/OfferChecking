@@ -452,7 +452,7 @@
                 <span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">shield</span>
                 <span>OFFER CHECK / REPORT</span>
               </div>
-              <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Your report</h1>
+              <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight" id="reportHeading">Your report</h1>
             </div>
             <div class="flex flex-wrap items-center gap-space-sm">
               <button class="secondary-button hidden inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label-md text-label-md shadow-sm border border-outline-variant/40 transition-all" id="toggleSaveCurrentReport" type="button">Save report</button>
@@ -478,6 +478,18 @@
                 <div id="progressSteps" class="progress-steps"></div>
                 <div class="progress-track mt-6"><div class="progress-fill" id="progressFill"></div></div>
               </article>
+            </div>
+          </section>
+
+          <section class="not-offer-view hidden" id="notOfferView" aria-labelledby="notOfferTitle">
+            <div class="not-offer-icon" aria-hidden="true">
+              <span class="material-symbols-outlined">info</span>
+            </div>
+            <div class="not-offer-copy">
+              <p class="eyebrow">INPUT CHECK</p>
+              <h2 id="notOfferTitle">Not an offer letter</h2>
+              <p id="notOfferMessage"></p>
+              <button class="secondary-button" id="notOfferBackButton" type="button">Back to input</button>
             </div>
           </section>
 
