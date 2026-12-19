@@ -82,15 +82,19 @@ function updateCharacterCount() {
   characterCount.textContent = `${count.toLocaleString()} character${count === 1 ? "" : "s"}`;
 }
 
+function hideProgressPreloader() {
+  progressPanel.hidden = true;
+  progressPanel.classList.remove("is-complete");
+  progressList.replaceChildren();
+}
+
 function clearResult() {
   currentReport = null;
   resultPanel.hidden = true;
   errorMessage.hidden = true;
   inputErrorMessage.hidden = true;
-  progressPanel.hidden = true;
   notOfferPanel.hidden = true;
-  progressPanel.classList.remove("is-complete");
-  progressList.replaceChildren();
+  hideProgressPreloader();
   saveReportButton.disabled = false;
   saveReportButton.textContent = "Save";
   saveStatus.textContent = "";
@@ -102,6 +106,7 @@ function clearResult() {
 }
 
 function showError(message) {
+  hideProgressPreloader();
   errorMessage.textContent = message;
   errorMessage.hidden = false;
 }
@@ -729,6 +734,7 @@ function renderReport(report) {
 
   document.getElementById("notGuarantee").hidden =
     verdict.level !== "NO_RED_FLAGS_FOUND";
+  hideProgressPreloader();
   resultPanel.hidden = false;
   resultPanel.scrollIntoView({ block: "nearest" });
 }
@@ -736,7 +742,7 @@ function renderReport(report) {
 function renderNotOfferResult(title, message) {
   currentReport = null;
   resultPanel.hidden = true;
-  progressPanel.hidden = true;
+  hideProgressPreloader();
   errorMessage.hidden = true;
   document.getElementById("notOfferTitle").textContent = title;
   document.getElementById("notOfferMessage").textContent = message;
@@ -988,7 +994,6 @@ async function analyzeOffer() {
         const report = { ...event };
         delete report.type;
         renderReport(report);
-        progressPanel.classList.add("is-complete");
         receivedTerminalResult = true;
         setStatus("Analysis complete.");
       } else if (event.type === "not_offer") {
@@ -1033,6 +1038,7 @@ document.getElementById("backToInputButton").addEventListener("click", () => {
     setStatus("Analysis stopped. Your offer text and screenshot are still here.");
   }
   errorMessage.hidden = true;
+  hideProgressPreloader();
   showInputView();
   setBusy(false);
 });
