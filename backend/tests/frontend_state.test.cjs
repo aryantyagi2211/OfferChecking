@@ -274,6 +274,219 @@ test("Read page scopes Gmail capture to the open message, not inbox chrome", () 
   assert.doesNotMatch(captured.text, /Inbox sidebar|unrelated message previews/);
 });
 
+test("Gmail Read page prefers the relevant offer message over the latest reply", () => {
+  const makeMessage = (bodyText, attachmentText = "") => {
+    const attachment = { innerText: attachmentText, getClientRects: () => [1] };
+    const root = {
+      querySelectorAll(selector) {
+        if (selector === ".gD[email]") return [];
+        return attachmentText ? [attachment] : [];
+      }
+    };
+    return {
+      innerText: bodyText,
+      textContent: "",
+      getClientRects: () => [1],
+      closest: () => root
+    };
+  };
+  const offer = makeMessage(
+    "---------- Forwarded message ---------\nCongratulations, you are selected for the Data Intern role. Stipend Rs 18,000.",
+    "Data Intern Offer Letter.pdf"
+  );
+  const unrelatedReply = makeMessage("Thanks for your time. I will follow up soon.");
+  const context = {
+    document: {
+      title: "Gmail",
+      body: { innerText: "Inbox sidebar and unrelated message previews." },
+      querySelectorAll(selector) {
+        if (selector === "h2.hP") {
+          return [{ innerText: "Data Intern selection", textContent: "", getClientRects: () => [1] }];
+        }
+        if (selector === ".a3s.aiL") return [offer, unrelatedReply];
+        return [];
+      }
+    },
+    window: {
+      location: {
+        hostname: "mail.google.com",
+        href: "https://mail.google.com/mail/u/0/#inbox/thread-123"
+      },
+      getComputedStyle: () => ({ display: "block", visibility: "visible" })
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "extractVisiblePageText")}\nglobalThis.capture = extractVisiblePageText;`,
+    context
+  );
+  const captured = context.capture(20000);
+
+  assert.match(captured.text, /Forwarded message/);
+  assert.match(captured.text, /selected for the Data Intern role/);
+  assert.match(captured.text, /Attachments: Data Intern Offer Letter\.pdf/);
+  assert.doesNotMatch(captured.text, /Thanks for your time/);
+});
+
+test("Clear resets the input, image and captured-page state", () => {
+  const readPageButton = {
+    classList: classList(),
+    setAttribute(name, value) { this[name] = value; }
+  };
+  readPageButton.classList.add("is-captured");
+  let aborted = false;
+  const context = {
+    offerText: { value: "Offer text" },
+    offerFile: { value: "selected-image.png" },
+    pageExtractionController: { abort() { aborted = true; } },
+    inputActionVersion: 0,
+    readPageButton,
+    setSelectedImage(file) { context.selectedImage = file; },
+    updateCharacterCount() { context.countUpdated = true; },
+    clearResult() { context.resultCleared = true; },
+    setStatus(message) { context.status = message; }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "resetInput")}\nglobalThis.reset = resetInput;`,
+    context
+  );
+  context.reset();
+
+  assert.equal(context.offerText.value, "");
+  assert.equal(context.offerFile.value, "");
+  assert.equal(context.selectedImage, null);
+  assert.equal(context.pageExtractionController, null);
+  assert.equal(aborted, true);
+  assert.equal(readPageButton.classList.contains("is-captured"), false);
+  assert.equal(context.countUpdated, true);
+  assert.equal(context.resultCleared, true);
+  assert.match(context.status, /Paste an offer/);
+});
+
+test("Read page retries transient server failures instead of treating them as non-offers", async () => {
+  let requests = 0;
+  const statuses = [];
+  const context = {
+    API_BASE: "https://offercheck.example",
+    PAGE_EXTRACTION_TIMEOUT_MS: 55000,
+    PAGE_EXTRACTION_ATTEMPTS: 2,
+    pageExtractionController: null,
+    inputActionVersion: 0,
+    AbortController,
+    TypeError,
+    fetch: async () => {
+      requests += 1;
+      if (requests === 1) return { status: 503, ok: false };
+      return {
+        status: 200,
+        ok: true,
+        text: async () => JSON.stringify({
+          is_offer: true,
+          offer_text: "Data internship offer",
+          source: "llm",
+          reason: ""
+        })
+      };
+    },
+    setStatus: message => statuses.push(message),
+    window: {
+      setTimeout(callback, delay) {
+        if (delay === 1200) callback();
+        return delay;
+      },
+      clearTimeout() {}
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "readErrorBody")}\n${getFunctionSource(popupSource, "extractionRetryMessage")}\n${getFunctionSource(popupSource, "requestPageExtraction")}\nglobalThis.requestPageExtraction = requestPageExtraction;`,
+    context
+  );
+  const result = await context.requestPageExtraction({ text: "page" }, 0);
+
+  assert.equal(requests, 2);
+  assert.equal(result.is_offer, true);
+  assert.match(statuses[0], /retrying page extraction/);
+
+  context.fetch = async () => ({ status: 503, ok: false });
+  await assert.rejects(
+    context.requestPageExtraction({ text: "page" }, 0),
+    /not classified as a non-offer/
+  );
+});
+
+test("Copy summary includes verdict, signals, and a valid source link", async () => {
+  let copied = "";
+  const context = {
+    currentReport: {
+      verdict_level: "UNVERIFIED",
+      summary: "Confirm the internship details.",
+      red_flags: ["Upfront payment requested"],
+      claims: [{ status: "SUPPORTED", text: "Company has a public website" }],
+      sources: [
+        { url: "javascript:alert(1)" },
+        { url: "https://example.test/company" }
+      ]
+    },
+    copySummaryButton: { textContent: "Copy summary", disabled: false },
+    copyStatus: { textContent: "", className: "" },
+    URL,
+    navigator: { clipboard: { writeText: async text => { copied = text; } } },
+    window: { setTimeout() { return 1; } }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "normalizeVerdictLevel")}\n${getFunctionSource(popupSource, "verdictDetails")}\n${getFunctionSource(popupSource, "buildReportSummary")}\n${getFunctionSource(popupSource, "copyReportSummary")}\nglobalThis.copy = copyReportSummary;`,
+    context
+  );
+  await context.copy();
+
+  assert.match(copied, /Ask to Confirm/);
+  assert.match(copied, /Upfront payment requested/);
+  assert.match(copied, /SUPPORTED: Company has a public website/);
+  assert.match(copied, /https:\/\/example\.test\/company/);
+  assert.doesNotMatch(copied, /javascript:/);
+  assert.equal(context.copyStatus.textContent, "Summary copied to clipboard.");
+});
+
+test("Popup Save sends authenticated cookies and saves directly without opening a tab", async () => {
+  const requests = [];
+  const openedTabs = [];
+  const context = {
+    API_BASE: "https://offercheck.example",
+    currentReport: { report_id: "popup-report", created_at: "2026-12-19T00:00:00Z" },
+    saveReportButton: { disabled: false, textContent: "Save" },
+    saveStatus: { textContent: "", className: "" },
+    fetch: async (url, options) => {
+      requests.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => requests.length === 1
+          ? { authenticated: true }
+          : { saved: true, stored: true }
+      };
+    },
+    chrome: { tabs: { create: async options => openedTabs.push(options) } }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "setSaveStatus")}\n${getFunctionSource(popupSource, "saveReport")}\nglobalThis.save = saveReport;`,
+    context
+  );
+  await context.save();
+
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].url, "https://offercheck.example/api/auth/me");
+  assert.equal(requests[0].options.credentials, "include");
+  assert.equal(requests[1].url, "https://offercheck.example/api/reports/popup-report/save");
+  assert.equal(requests[1].options.credentials, "include");
+  assert.equal(JSON.parse(requests[1].options.body).saved, true);
+  assert.equal(context.saveReportButton.textContent, "Saved to OfferCheck");
+  assert.equal(openedTabs.length, 0);
+});
+
 test("Save report is visible across all verdicts", () => {
   const { context, getElementById } = makeContext();
   for (const verdict of ["HIGH_RISK", "UNVERIFIED", "NO_RED_FLAGS_FOUND"]) {
@@ -438,9 +651,9 @@ test("Extension handoff imports a pending report and saves it after sign-in", as
       }
     }
   };
-  let savedRequest;
+  const savedRequests = [];
   context.fetch = async (url, options) => {
-    savedRequest = { url, options };
+    savedRequests.push({ url, options });
     return {
       ok: true,
       status: 200,
@@ -453,9 +666,13 @@ test("Extension handoff imports a pending report and saves it after sign-in", as
   assert.equal(context.testApi.readPendingExtensionReport().id, pendingReport.id);
 
   await context.testApi.savePendingExtensionReportIfAuthenticated();
+  await context.testApi.savePendingExtensionReportIfAuthenticated();
 
+  assert.equal(savedRequests.length, 1);
+  const savedRequest = savedRequests[0];
   assert.equal(savedRequest.url, "/api/reports/extension-report-1/save");
   assert.equal(savedRequest.options.method, "POST");
+  assert.equal(savedRequest.options.credentials, "include");
   assert.equal(JSON.parse(savedRequest.options.body).saved, true);
   assert.equal(context.localReports[0].id, pendingReport.id);
   assert.equal(context.localReports[0].saved, true);

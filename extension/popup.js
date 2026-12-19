@@ -5,7 +5,8 @@ const OFFER_CHECK_EXTENSION_ID = "mkpacickekcohnkpkjhdihneeaccifpj";
 const REQUEST_TIMEOUT_MS = 180000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_PAGE_TEXT_CHARS = 20000;
-const PAGE_EXTRACTION_TIMEOUT_MS = 90000;
+const PAGE_EXTRACTION_TIMEOUT_MS = 55000;
+const PAGE_EXTRACTION_ATTEMPTS = 2;
 const ALLOWED_FILE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const form = document.getElementById("offerForm");
@@ -31,11 +32,16 @@ const saveReportButton = document.getElementById("saveReportButton");
 const saveStatus = document.getElementById("saveStatus");
 const readPageButton = document.getElementById("readPageButton");
 const captureScreenButton = document.getElementById("captureScreenButton");
+const clearInputButton = document.getElementById("clearInputButton");
+const copySummaryButton = document.getElementById("copySummaryButton");
+const copyStatus = document.getElementById("copyStatus");
 let selectedImage = null;
 let imagePreviewUrl = null;
 let currentReport = null;
 let analysisController = null;
+let pageExtractionController = null;
 let analysisCancelled = false;
+let inputActionVersion = 0;
 
 function setStatus(message) {
   statusMessage.textContent = message;
@@ -89,6 +95,10 @@ function clearResult() {
   saveReportButton.textContent = "Save";
   saveStatus.textContent = "";
   saveStatus.className = "save-status";
+  copySummaryButton.disabled = false;
+  copySummaryButton.textContent = "Copy summary";
+  copyStatus.textContent = "";
+  copyStatus.className = "save-status";
 }
 
 function showError(message) {
@@ -154,45 +164,78 @@ function extractVisiblePageText(maxChars) {
       .filter(isVisible)
       .map(readText)
       .filter(Boolean);
-    const visibleBodies = Array.from(document.querySelectorAll(".a3s.aiL"))
-      .filter(isVisible)
-      .map(readText)
-      .filter(Boolean);
-    const expandedMessages = Array.from(
-      document.querySelectorAll('[role="listitem"][aria-expanded="true"]')
-    ).filter(isVisible);
-    const expandedBodies = expandedMessages
-      .map((message) => message.querySelector(".a3s.aiL, .ii.gt, [data-message-body]"))
-      .filter((element) => element && isVisible(element))
-      .map(readText)
-      .filter(Boolean);
-    const messageBodies = visibleBodies.length ? visibleBodies : expandedBodies;
-    const senderRoots = expandedMessages.length
-      ? expandedMessages
-      : Array.from(document.querySelectorAll(".a3s.aiL"))
-        .map((element) => element.closest(".adn, .gs, [role='listitem']"))
-        .filter(Boolean);
-    const senders = senderRoots
-      .flatMap((root) => Array.from(root.querySelectorAll(".gD[email]")))
-      .filter(isVisible)
-      .map((element) => {
-        const name = readText(element);
-        const address = element.getAttribute("email") || "";
-        return `From: ${name && name !== address ? `${name} <${address}>` : address || name}`;
-      })
-      .filter(Boolean);
-    const emailIsOpen = messageBodies.length > 0
-      || expandedMessages.length > 0
-      || subjects.length > 0;
-    if (!emailIsOpen) {
-      return pageResult("", "gmail_inbox");
+    let bodyElements = Array.from(document.querySelectorAll(".a3s.aiL"))
+      .filter(isVisible);
+    if (!bodyElements.length) {
+      bodyElements = Array.from(document.querySelectorAll(".ii.gt, [data-message-body]"))
+        .filter(isVisible);
+    }
+    if (!bodyElements.length) {
+      bodyElements = Array.from(
+        document.querySelectorAll('[role="listitem"][aria-expanded="true"]')
+      )
+        .filter(isVisible)
+        .map((message) => message.querySelector(".a3s.aiL, .ii.gt, [data-message-body]"))
+        .filter((element) => element && isVisible(element));
     }
 
-    return pageResult([
-      subjects.length ? `Subject: ${subjects[subjects.length - 1]}` : "",
-      ...senders,
-      messageBodies.join("\n\n")
-    ].filter(Boolean).join("\n\n"), "gmail_open_email");
+    const candidates = [];
+    const seenRoots = new Set();
+    bodyElements.forEach((body, index) => {
+      const root = body.closest(".adn, .gs, [role='listitem']") || body;
+      if (seenRoots.has(root)) return;
+      seenRoots.add(root);
+      const bodyText = readText(body);
+      if (!bodyText) return;
+
+      const sender = Array.from(root.querySelectorAll(".gD[email]"))
+        .filter(isVisible)
+        .map((element) => {
+          const name = readText(element);
+          const address = element.getAttribute("email") || "";
+          return name && name !== address ? `${name} <${address}>` : address || name;
+        })
+        .filter(Boolean)[0] || "";
+      const attachments = Array.from(root.querySelectorAll(
+        ".aQH, .aZo, .aV3, [data-tooltip*='.pdf'], [data-tooltip*='.doc']"
+      ))
+        .filter(isVisible)
+        .map(readText)
+        .filter((text) => text && /\.(?:pdf|docx?|png|jpe?g)\b/i.test(text))
+        .filter((text, attachmentIndex, all) => all.indexOf(text) === attachmentIndex);
+      const attachmentText = attachments.length
+        ? `Attachments: ${attachments.join("; ")}`
+        : "";
+      const subject = subjects[subjects.length - 1] || "";
+      const searchableText = `${sender}\n${bodyText}\n${attachments.join("\n")}`;
+      const relevance = [
+        [/\b(?:offer letter|job offer|internship offer|offer of employment|selected for|selection email)\b/i, 8],
+        [/\b(?:internship|intern|job|position|role|freelance)\b/i, 4],
+        [/\b(?:stipend|salary|ctc|compensation|per month|joining date|start date)\b/i, 3],
+        [/\b(?:joining|onboarding|recruiter|human resources|hr|training|bond|terms)\b/i, 2],
+        [/\b(?:offer|selected|selection|congratulations)\b/i, 2],
+        [/\b(?:offer|internship|employment|agreement)[^\n]*\.pdf\b/i, 5]
+      ].reduce((score, [pattern, weight]) => score + (pattern.test(searchableText) ? weight : 0), 0);
+      candidates.push({
+        index,
+        relevance,
+        text: [
+          subject ? `Subject: ${subject}` : "",
+          sender ? `From: ${sender}` : "",
+          bodyText,
+          attachmentText
+        ].filter(Boolean).join("\n\n")
+      });
+    });
+
+    if (!candidates.length) {
+      return pageResult("", subjects.length ? "gmail_open_email" : "gmail_inbox");
+    }
+
+    candidates.sort((first, second) =>
+      second.relevance - first.relevance || second.index - first.index
+    );
+    return pageResult(candidates[0].text, "gmail_open_email");
   }
 
   const gmailBodies = Array.from(document.querySelectorAll("div.a3s.aiL"))
@@ -254,16 +297,126 @@ function setSelectedImage(file) {
   captureScreenButton.setAttribute("aria-pressed", String(capturedScreen));
 }
 
+function resetInput() {
+  inputActionVersion += 1;
+  if (pageExtractionController) pageExtractionController.abort();
+  pageExtractionController = null;
+  offerText.value = "";
+  offerFile.value = "";
+  setSelectedImage(null);
+  readPageButton.classList.remove("is-captured");
+  readPageButton.setAttribute("aria-pressed", "false");
+  updateCharacterCount();
+  clearResult();
+  setStatus("Paste an offer or select text on a page, then right-click it.");
+}
+
+function extractionRetryMessage(attempt) {
+  setStatus(`OfferCheck is waking up; retrying page extraction (${attempt}/${PAGE_EXTRACTION_ATTEMPTS})…`);
+}
+
+async function requestPageExtraction(payload, actionVersion) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= PAGE_EXTRACTION_ATTEMPTS; attempt += 1) {
+    if (actionVersion !== inputActionVersion) {
+      const cancelled = new Error("Page extraction was cancelled.");
+      cancelled.name = "AbortError";
+      throw cancelled;
+    }
+    const controller = new AbortController();
+    pageExtractionController = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, PAGE_EXTRACTION_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${API_BASE}/api/extract-offer`, {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      if ([408, 429, 502, 503, 504].includes(response.status)) {
+        lastError = new Error(`OfferCheck returned HTTP ${response.status}.`);
+        if (attempt < PAGE_EXTRACTION_ATTEMPTS) {
+          if (actionVersion !== inputActionVersion) return null;
+          extractionRetryMessage(attempt + 1);
+          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+          continue;
+        }
+        throw new Error(
+          `OfferCheck is temporarily unavailable (HTTP ${response.status}). This was not classified as a non-offer; retry in a moment.`
+        );
+      }
+
+      const responseText = await response.text();
+      let extraction;
+      try {
+        extraction = JSON.parse(responseText);
+      } catch {
+        throw new Error(readErrorBody(responseText, response.status));
+      }
+      if (!response.ok) {
+        throw new Error(readErrorBody(responseText, response.status));
+      }
+      if (
+        !extraction
+        || typeof extraction !== "object"
+        || typeof extraction.is_offer !== "boolean"
+        || typeof extraction.offer_text !== "string"
+        || typeof extraction.source !== "string"
+        || typeof extraction.reason !== "string"
+      ) {
+        throw new Error("OfferCheck returned an invalid page-extraction response.");
+      }
+      if (extraction.source === "extractor_unavailable") {
+        lastError = new Error(extraction.reason || "The page extractor is temporarily unavailable.");
+        if (attempt < PAGE_EXTRACTION_ATTEMPTS) {
+          if (actionVersion !== inputActionVersion) return null;
+          extractionRetryMessage(attempt + 1);
+          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+          continue;
+        }
+        throw new Error(`${lastError.message} This was not classified as a non-offer; retry in a moment.`);
+      }
+      return extraction;
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError" && !timedOut) throw error;
+      const isTransient = timedOut
+        || error instanceof TypeError
+        || (error instanceof Error && error.name === "AbortError");
+      if (!isTransient) throw error;
+      lastError = timedOut
+        ? new Error("OfferCheck timed out while extracting the page.")
+        : error;
+      if (attempt < PAGE_EXTRACTION_ATTEMPTS) {
+        if (actionVersion !== inputActionVersion) throw error;
+        extractionRetryMessage(attempt + 1);
+        await new Promise((resolve) => window.setTimeout(resolve, 1200));
+        continue;
+      }
+      if (timedOut) {
+        throw new Error("OfferCheck timed out twice while extracting the page. Retry in a moment; this was not classified as a non-offer.");
+      }
+      throw new Error("Could not reach OfferCheck after a retry. Check your connection and CHROME_EXTENSION_ORIGINS on Render; this was not classified as a non-offer.");
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (pageExtractionController === controller) pageExtractionController = null;
+    }
+  }
+  throw lastError || new Error("Page extraction did not complete. Please retry.");
+}
+
 async function readCurrentPage() {
   readPageButton.disabled = true;
   inputErrorMessage.hidden = true;
   setStatus("Reading visible page text…");
-  let timedOut = false;
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, PAGE_EXTRACTION_TIMEOUT_MS);
+  const actionVersion = inputActionVersion;
 
   try {
     const tab = await getActiveTab();
@@ -278,40 +431,16 @@ async function readCurrentPage() {
         ? "Open a Gmail message first, or capture the screen."
         : "No readable page text was found. Try selecting the offer or using a screenshot.");
     }
+    if (actionVersion !== inputActionVersion) return;
 
-    setStatus("OfferCheck is finding the offer section…");
-    const response = await fetch(`${API_BASE}/api/extract-offer`, {
-      method: "POST",
-      credentials: "omit",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        text: captured.text,
-        title: captured.title,
-        url: captured.url,
-        truncated: captured.truncated
-      }),
-      signal: controller.signal
-    });
-    const responseText = await response.text();
-    let extraction;
-    try {
-      extraction = JSON.parse(responseText);
-    } catch {
-      throw new Error(readErrorBody(responseText, response.status));
-    }
-    if (
-      !extraction
-      || typeof extraction !== "object"
-      || typeof extraction.is_offer !== "boolean"
-      || typeof extraction.offer_text !== "string"
-      || typeof extraction.source !== "string"
-      || typeof extraction.reason !== "string"
-    ) {
-      throw new Error("OfferCheck returned an invalid page-extraction response.");
-    }
+    const extraction = await requestPageExtraction({
+      text: captured.text,
+      title: captured.title,
+      url: captured.url,
+      truncated: captured.truncated
+    }, actionVersion);
+    if (!extraction) return;
+    if (actionVersion !== inputActionVersion) return;
     if (!extraction.is_offer) {
       readPageButton.classList.remove("is-captured");
       readPageButton.setAttribute("aria-pressed", "false");
@@ -329,10 +458,6 @@ async function readCurrentPage() {
       setStatus(`${reason} Paste text manually or use Capture screen.`);
       return;
     }
-    if (!response.ok) {
-      throw new Error(readErrorBody(responseText, response.status));
-    }
-
     const extractedText = extraction.offer_text.trim();
     if (!extractedText) {
       throw new Error("OfferCheck found an offer but returned no offer text.");
@@ -346,19 +471,13 @@ async function readCurrentPage() {
       : "";
     setStatus(`Offer letter extracted (${extractedText.length.toLocaleString()} characters).${shortened} Review it before checking.`);
   } catch (error) {
+    if (actionVersion !== inputActionVersion) return;
     setStatus("Could not read this page.");
     let message = error instanceof Error
       ? error.message
       : "Page reading failed. Chrome may block access on this page.";
-    if (error instanceof TypeError) {
-      message = "Could not reach OfferCheck. Check CHROME_EXTENSION_ORIGINS on Render, or paste the text manually.";
-    }
-    if (timedOut) {
-      message = "OfferCheck took too long to extract the offer. Retry, paste the text, or capture the screen.";
-    }
     showInputError(message);
   } finally {
-    window.clearTimeout(timeoutId);
     readPageButton.disabled = false;
   }
 }
@@ -383,6 +502,7 @@ async function captureCurrentScreen() {
   captureScreenButton.disabled = true;
   inputErrorMessage.hidden = true;
   setStatus("Capturing the visible tab…");
+  const actionVersion = inputActionVersion;
 
   try {
     await getActiveTab();
@@ -391,11 +511,13 @@ async function captureCurrentScreen() {
     if (file.size > MAX_FILE_BYTES) {
       throw new Error("This screenshot is over 10 MB. Reduce the page zoom or capture a smaller area.");
     }
+    if (actionVersion !== inputActionVersion) return;
 
     offerFile.value = "";
     setSelectedImage(file);
     setStatus("Screen captured. Review the preview; it will be sent when you check the offer.");
   } catch (error) {
+    if (actionVersion !== inputActionVersion) return;
     setStatus("Could not capture this screen.");
     showInputError(error instanceof Error
       ? error.message
@@ -696,6 +818,57 @@ async function saveReport() {
   }
 }
 
+function buildReportSummary(report) {
+  const verdict = verdictDetails(report.verdict_level).label;
+  const lines = [
+    `OfferCheck: ${verdict}`,
+    `Summary: ${String(report.summary || report.headline || "Offer check complete").trim()}`
+  ];
+  const risks = Array.isArray(report.red_flags)
+    ? report.red_flags.filter((item) => typeof item === "string" && item.trim())
+    : [];
+  lines.push(`Risk signals: ${risks.length ? risks.join("; ") : "No risk signals returned."}`);
+
+  const claims = Array.isArray(report.claims) ? report.claims : [];
+  const evidence = claims
+    .slice(0, 5)
+    .map((claim) => `${String(claim.status || "Could not confirm")}: ${String(claim.text || claim.reason || "").trim()}`)
+    .filter((line) => !line.endsWith(":"));
+  lines.push(`Evidence: ${evidence.length ? evidence.join("; ") : "No evidence checks returned."}`);
+
+  const source = Array.isArray(report.sources)
+    ? report.sources.find((item) => {
+      try {
+        return ["https:", "http:"].includes(new URL(item.url).protocol);
+      } catch {
+        return false;
+      }
+    })
+    : null;
+  lines.push(`Source: ${source ? source.url : "No source link returned."}`);
+  return lines.join("\n");
+}
+
+async function copyReportSummary() {
+  if (!currentReport) return;
+  copySummaryButton.disabled = true;
+  copyStatus.textContent = "";
+  copyStatus.className = "save-status";
+  try {
+    await navigator.clipboard.writeText(buildReportSummary(currentReport));
+    copySummaryButton.textContent = "Copied";
+    copyStatus.textContent = "Summary copied to clipboard.";
+    window.setTimeout(() => {
+      copySummaryButton.textContent = "Copy summary";
+      copySummaryButton.disabled = false;
+    }, 1400);
+  } catch {
+    copySummaryButton.disabled = false;
+    copyStatus.textContent = "Could not copy the summary. Check clipboard access and try again.";
+    copyStatus.className = "save-status is-error";
+  }
+}
+
 function parseSseFrame(frame, onEvent) {
   const data = frame
     .split("\n")
@@ -887,6 +1060,12 @@ document.getElementById("removeImageButton").addEventListener("click", () => {
   offerFile.value = "";
   setSelectedImage(null);
   setStatus("Screenshot removed.");
+});
+
+clearInputButton.addEventListener("click", resetInput);
+
+copySummaryButton.addEventListener("click", () => {
+  void copyReportSummary();
 });
 
 saveReportButton.addEventListener("click", () => {

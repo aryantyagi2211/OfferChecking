@@ -14,3 +14,14 @@ Verdicts display as **Verified**, **Ask to Confirm**, or **High Risk**. Stored v
 6. Click the extension icon to paste an offer, or select offer text on a page and right-click **Check Offer with OfferCheck**.
 
 The live API is `https://offercheck-lfok.onrender.com/`. Extension requests need the exact extension origin allowed by backend CORS; until Render is configured and redeployed, Chrome may report a network/CORS error. With a configured extension origin, secure auth cookies use `SameSite=None` so credentialed extension requests can send them; the Google OAuth state cookie remains `SameSite=Lax`. The pending-report web handoff uses the extension's external messaging bridge and is limited to the OfferCheck Render origin. The extension sends only the text or optional image you submit. Analysis jobs are process-local on the backend, so a worker restart or cross-worker stream can make a job unavailable; retry the check if that happens.
+
+## Verification checklist
+
+- **Verified:** analyze a known company offer with corroborating sources; confirm the green **Verified** label and citation links.
+- **Ask to Confirm / High Risk:** use an offer with unconfirmed claims, then a clearly suspicious offer; confirm the amber and red labels respectively, review signals, and copy the summary.
+- **Not an offer:** analyze a newsletter or receipt; confirm the neutral/amber information card appears and Save is unavailable.
+- **Save:** with an existing signed-in session, confirm **Saved to OfferCheck** and check History and Saved. Signed-out, confirm the web handoff imports the report after sign-in without adding a duplicate entry.
+
+## Extension authentication v2 note
+
+Keep the current Render cookie handoff for v1: it reuses the site's Google sign-in and report ownership, and avoids adding a separate token lifecycle to the extension. A v2 bearer option should only be introduced with a short-lived, explicitly revocable, user-scoped token flow; do not persist a long-lived access token in extension storage. The existing cookie path remains the recommended approach until a concrete extension-only requirement justifies token auth.

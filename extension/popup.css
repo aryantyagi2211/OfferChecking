@@ -243,6 +243,28 @@ button {
   margin-bottom: 13px;
 }
 
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.clear-input-button {
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #78857e;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.clear-input-button:hover {
+  background: #f2f6f3;
+  color: #40574a;
+}
+
 .eyebrow {
   margin: 0 0 3px;
   color: #648172;
@@ -960,7 +982,8 @@ textarea:focus {
 }
 
 .result-actions .save-report-button,
-.result-actions .website-link {
+.result-actions .website-link,
+.result-actions .copy-summary-button {
   min-height: 36px;
   margin: 0;
   padding: 9px 8px;
@@ -968,6 +991,24 @@ textarea:focus {
   font-size: 10px;
   text-align: center;
   text-decoration: none;
+}
+
+.result-actions .copy-summary-button {
+  grid-column: 1 / -1;
+  border: 1px solid #dce7df;
+  background: #fff;
+  color: #456251;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.result-actions .copy-summary-button:hover {
+  background: #f5faf6;
+}
+
+.result-actions .copy-summary-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .result-actions .website-link {

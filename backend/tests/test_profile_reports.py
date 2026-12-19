@@ -430,6 +430,16 @@ async def check_account_scoped_remote_sync():
             )
             assert saved.status_code == 200 and saved.json()["stored"] is True
             assert saved_update_calls == []
+            repeated_save = await first_browser.post(
+                "/api/reports/report-remote/save",
+                json={"saved": True, "report": full_report},
+            )
+            assert repeated_save.status_code == 200
+            assert repeated_save.json()["saved"] is True
+            assert len([
+                item for item in (await first_browser.get("/api/reports")).json()["reports"]
+                if item["id"] == "report-remote"
+            ]) == 1
             for report_id, verdict in (
                 ("report-remote", "HIGH_RISK"),
                 ("report-unverified", "UNVERIFIED"),

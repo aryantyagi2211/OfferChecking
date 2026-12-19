@@ -235,6 +235,8 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.36 (C) Normalize legacy verdict labels across web and extension displays, and polish the extension popup
 - [x] 3.37 (C) Reject non-offer inputs before scoring, return structured SSE results, and add an extension input/report toggle
 - [x] 3.38 (C) Extract offer-letter text from Read page through a bounded backend endpoint and strict LLM validation
+- [x] 3.39 (C) Scope Gmail Read page to the open message and distinguish genuine no-offer results from truncated or unavailable extraction
+- [x] 3.40 (C) Prefer relevant Gmail thread messages, add popup reset/copy actions and transient extraction retries, and verify save handoff idempotency
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -389,6 +391,8 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [verdict-popup 2026-12-19] Standardized verdict display labels and colors without changing stored enums, redesigned the popup, and added legacy-label regression coverage.
 - [non-offer-filter 2026-12-19] Reused the Gmail offer classifier for analysis inputs, returned structured non-offer SSE results, added web/extension info cards and an extension back-to-input flow, and verified the backend/frontend suites.
 - [read-page-extraction 2026-12-19] Added the bounded CORS-enabled extraction endpoint, Groq/Gemini provider-chain handling with strict output validation, deterministic no-key fallback, and extension Read page integration; backend and extension checks passed.
+- [gmail-read-page 2026-12-19] Restricted Gmail page capture to open email content, broadened offer recognition, logged structured rejection reasons, and covered Gmail inbox-noise, truncation, and provider-failure cases.
+- [extension-polish 2026-12-19] Ranked Gmail thread messages by offer relevance, added Clear and Copy summary actions with retryable extractor failures, verified cookie/save handoff paths, and documented demo/auth checks.
 
 ---
 

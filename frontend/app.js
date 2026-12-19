@@ -202,6 +202,7 @@ async function savePendingExtensionReportIfAuthenticated() {
   try {
     const response = await fetch(`/api/reports/${encodeURIComponent(pending.id)}/save`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         saved: true,
@@ -1650,6 +1651,7 @@ async function toggleReportSaved(record, button = null) {
   try {
     const response = await fetch(`/api/reports/${encodeURIComponent(record.id)}/save`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         saved,

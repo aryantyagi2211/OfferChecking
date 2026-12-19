@@ -40,7 +40,10 @@
             <p class="eyebrow">OFFER REVIEW</p>
             <h1 id="inputHeading">Check an offer</h1>
           </div>
-          <span class="privacy-label">Your call, your data</span>
+          <div class="heading-actions">
+            <span class="privacy-label">Your call, your data</span>
+            <button id="clearInputButton" class="clear-input-button" type="button">Clear</button>
+          </div>
         </div>
 
         <div class="quick-actions" role="group" aria-label="Capture offer context">
@@ -185,8 +188,10 @@
         <div class="result-actions">
           <button id="saveReportButton" class="save-report-button" type="button">Save</button>
           <a class="website-link" href="https://offercheck-lfok.onrender.com/" target="_blank" rel="noopener noreferrer">Open full report</a>
+          <button id="copySummaryButton" class="copy-summary-button" type="button">Copy summary</button>
         </div>
         <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
+        <p id="copyStatus" class="save-status" role="status" aria-live="polite"></p>
       </section>
       </section>
     </main>
