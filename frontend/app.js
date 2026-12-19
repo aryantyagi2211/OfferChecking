@@ -512,9 +512,10 @@ function renderVerdict(report) {
 
 function renderRelevance(report) {
   const card = document.getElementById("relevanceCard");
-  const score = Number.isInteger(report.relevance_score)
-    ? `${report.relevance_score}/100`
-    : "Not scored";
+  const hasScore = Number.isInteger(report.relevance_score);
+  const numericScore = hasScore ? Math.max(0, Math.min(100, report.relevance_score)) : 0;
+  const score = hasScore ? `${report.relevance_score} / 100` : "Not scored";
+  const barColor = numericScore >= 70 ? "bg-verified" : numericScore >= 40 ? "bg-confirm" : "bg-risk";
   const verdict = report.relevance_verdict === "PROFILE_NOT_SET"
     ? "Profile needed"
     : report.relevance_verdict === "STRONG_MATCH"
@@ -533,20 +534,25 @@ function renderRelevance(report) {
     ? report.mismatch_bullets
     : (report.gaps_or_flags || []);
   const contextOverlap = Number.isInteger(report.profile_context_match)
-    ? `<div class="profile-context-match">Background overlap <strong>${report.profile_context_match}%</strong></div>`
+    ? `<div class="profile-context-match"><span>Background overlap</span><strong>${report.profile_context_match}%</strong></div>`
     : "";
   card.innerHTML = `
     <div class="relevance-heading">
-      <div><span class="eyebrow">PROFILE FIT</span><h2>Relevance score</h2></div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="eyebrow">PROFILE FIT</span>
+        <span class="relevance-verdict">${escapeHtml(verdict)}</span>
+      </div>
       <span class="relevance-score">${escapeHtml(score)}</span>
+      <div class="relevance-bar" role="progressbar" aria-valuenow="${numericScore}" aria-valuemin="0" aria-valuemax="100" aria-label="Profile fit score ${escapeHtml(score)}">
+        <div class="relevance-bar-fill ${barColor}" style="width: ${hasScore ? Math.max(numericScore, 2) : 0}%"></div>
+      </div>
     </div>
-    <span class="relevance-verdict">${escapeHtml(verdict)}</span>
     <p>${escapeHtml(report.relevance_summary || "Set up your profile to assess this offer.")}</p>
     ${contextOverlap}
     ${matches.length || mismatches.length ? `
-      <div class="relevance-bullets">
-        ${matches.length ? `<div><strong>Matches</strong><ul>${matches.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
-        ${mismatches.length ? `<div><strong>Not confirmed / mismatches</strong><ul>${mismatches.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
+      <div class="relevance-chips">
+        ${matches.slice(0, 3).map(item => `<span class="relevance-chip-match">${escapeHtml(item)}</span>`).join("")}
+        ${mismatches.slice(0, 3).map(item => `<span class="relevance-chip-gap">${escapeHtml(item)}</span>`).join("")}
       </div>
     ` : ""}
   `;
@@ -572,13 +578,12 @@ function renderClaims(report) {
         : '<span class="no-source">No matching source returned</span>';
     return `
       <div class="claim-row">
-        <span class="status-dot ${displayClass}"></span>
-        <div>
-          <span class="claim-label ${displayClass}">${label}</span>
+        <div class="claim-row-head">
           <strong>${escapeHtml(claim.text)}</strong>
-          <p>${escapeHtml(claim.reason)}</p>
-          ${sourceMarkup}
+          <span class="claim-label ${displayClass}">${label}</span>
         </div>
+        <p>${escapeHtml(claim.reason)}</p>
+        <div class="claim-sources">${sourceMarkup}</div>
       </div>
     `;
   }).join("");
@@ -1545,42 +1550,47 @@ async function loadReportLists(savedOnly = false) {
     const report = record.report || {};
     const card = document.createElement("article");
     card.className = "report-history-card";
+    const topRow = document.createElement("div");
+    topRow.className = "report-history-top";
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "report-history-title-group";
     const heading = document.createElement("h2");
     heading.textContent = report.headline || "Offer check";
-    const details = document.createElement("p");
-    details.className = "report-history-meta";
     const verdict = verdictPresentation(report.verdict_level || "UNVERIFIED");
     const verdictBadge = document.createElement("span");
     verdictBadge.className = `badge ${verdict.className}`;
     verdictBadge.textContent = verdict.label;
+    titleGroup.append(heading, verdictBadge);
+    const meta = document.createElement("span");
+    meta.className = "report-history-meta";
     const score = Number.isInteger(report.relevance_score)
-      ? ` · Relevance ${report.relevance_score}/100`
+      ? `FIT: ${report.relevance_score} / 100 • `
       : "";
-    details.append(
-      verdictBadge,
-      document.createTextNode(`${score} · ${formatReportDate(record.created_at)}`)
-    );
+    meta.textContent = `${score}${formatReportDate(record.created_at)}`;
+    topRow.append(titleGroup, meta);
     const summary = document.createElement("p");
+    summary.className = "report-history-summary";
     summary.textContent = report.summary || report.relevance_summary || "";
     const actions = document.createElement("div");
     actions.className = "history-actions";
-    const open = document.createElement("button");
-    open.className = "secondary-button";
-    open.type = "button";
-    open.textContent = "Open report";
-    open.addEventListener("click", () => loadHistoricalReport(record.id));
-    const save = document.createElement("button");
-    save.className = "secondary-button";
-    save.type = "button";
-    save.textContent = record.saved ? "Unsave" : "Save";
-    save.addEventListener("click", () => toggleReportSaved(record, save));
     const remove = document.createElement("button");
-    remove.className = "text-button";
+    remove.className = "history-delete-btn btn-tactile";
     remove.type = "button";
     remove.textContent = "Delete";
     remove.addEventListener("click", () => deleteReport(record.id));
-    actions.append(open, save, remove);
-    card.append(heading, details, summary, actions);
+    const save = document.createElement("button");
+    save.className = "history-save-btn btn-tactile";
+    save.type = "button";
+    save.dataset.saved = record.saved ? "true" : "false";
+    save.textContent = record.saved ? "Unsave" : "Save";
+    save.addEventListener("click", () => toggleReportSaved(record, save));
+    const open = document.createElement("button");
+    open.className = "history-open-btn btn-tactile";
+    open.type = "button";
+    open.textContent = "Open report";
+    open.addEventListener("click", () => loadHistoricalReport(record.id));
+    actions.append(remove, save, open);
+    card.append(topRow, summary, actions);
     container.append(card);
   }
 }
@@ -2023,6 +2033,7 @@ saveLoginBackdrop.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
+    closeModal();
     closeHowModal();
     closeSaveLoginPrompt();
   }
@@ -2112,6 +2123,8 @@ function renderGmailMessages(messages) {
   for (const message of messages) {
     const card = document.createElement("article");
     card.className = "email-card";
+    const body = document.createElement("div");
+    body.className = "email-card-body";
     const badge = document.createElement("span");
     badge.className = `gmail-classification-badge ${
       message.classification === "RECRUITER_OUTREACH" ? "recruiter" : "direct"
@@ -2127,12 +2140,13 @@ function renderGmailMessages(messages) {
     details.textContent = [message.sender, message.date].filter(Boolean).join(" · ");
     const snippet = document.createElement("p");
     snippet.textContent = message.snippet || message.body || "";
+    body.append(badge, heading, details, snippet);
     const useButton = document.createElement("button");
     useButton.className = "secondary-button";
     useButton.type = "button";
     useButton.textContent = "Use this email";
     useButton.addEventListener("click", () => importGmailMessage(message));
-    card.append(badge, heading, details, snippet, useButton);
+    card.append(body, useButton);
     messageList.append(card);
   }
 }
@@ -2164,8 +2178,8 @@ async function loadGmailMessages() {
     }
     setGmailStatus(
       messages.length
-        ? `Gmail connected · ${messages.length} offer-related email${messages.length === 1 ? "" : "s"} found.`
-        : "Gmail connected · no recent job-related emails found.",
+        ? `Gmail connected · ${messages.length} offer email${messages.length === 1 ? "" : "s"}`
+        : "Gmail connected · no recent offer emails",
       "success"
     );
   } catch (error) {
