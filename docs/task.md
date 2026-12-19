@@ -237,6 +237,9 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [x] 3.38 (C) Extract offer-letter text from Read page through a bounded backend endpoint and strict LLM validation
 - [x] 3.39 (C) Scope Gmail Read page to the open message and distinguish genuine no-offer results from truncated or unavailable extraction
 - [x] 3.40 (C) Prefer relevant Gmail thread messages, add popup reset/copy actions and transient extraction retries, and verify save handoff idempotency
+- [x] 3.41 (G) Redesign the How OfferCheck Works and Add Your Offer modals in Neo-Retro Precision Lab style with Space Grotesk and JetBrains Mono typography
+- [x] 3.42 (G) Rebuild the entire OfferCheck web UI (`frontend/index.html`, `frontend/styles.css`, `frontend/app.js`) in Neo-Retro Precision Lab style from Google Stitch designs while preserving all existing hooks and auth/SSE flows
+- [x] 3.43 (G) Redesign the Chrome extension popup (`extension/popup.html`, `extension/popup.css`) in Neo-Retro Precision Lab style from the 3 Stitch extension popup screens while keeping all hooks and `extension/popup.js` intact
 - Fallback if OAuth eats time: keep `.eml` upload (2.6) as the Gmail story.
 
 ### Phase 4: Polish + submission (reserve the last 1 to 2 hours, do not spend it on features)
@@ -246,6 +249,7 @@ Parallel work: Phase 1 (backend) and Phase 2 UI tasks 2.0 to 2.3 can run at the 
 - [ ] 4.4 (A) 2 minute demo script. Open with the realistic scam, show the company's own fraud notice contradicting the fee claim, then the UNVERIFIED honesty case
 - [ ] 4.5 (A) Record demo video, submit, double check links work
 - [ ] 4.6 (A+G, P0) Replace the fictional Northgate sample in presets with the real demo companies (only after 0.3 confirmed their pages exist)
+- [x] 4.7 (C) Showcase the Chrome extension in README with input, report, and non-offer screenshots plus a quick-start
 
 ---
 
@@ -393,6 +397,10 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [read-page-extraction 2026-12-19] Added the bounded CORS-enabled extraction endpoint, Groq/Gemini provider-chain handling with strict output validation, deterministic no-key fallback, and extension Read page integration; backend and extension checks passed.
 - [gmail-read-page 2026-12-19] Restricted Gmail page capture to open email content, broadened offer recognition, logged structured rejection reasons, and covered Gmail inbox-noise, truncation, and provider-failure cases.
 - [extension-polish 2026-12-19] Ranked Gmail thread messages by offer relevance, added Clear and Copy summary actions with retryable extractor failures, verified cookie/save handoff paths, and documented demo/auth checks.
+- [extension-readme 2026-12-19] Added the extension quick-start and three popup screenshots, corrected displayed verdict/auth notes, and verified all README image paths.
+- [neo-retro-modals 2026-12-19] Redesigned the How OfferCheck Works and Add Your Offer modals in Neo-Retro Precision Lab style with `#18181B` ink borders, `4px 4px 0px #18181B` shadows, `#0F4C3A` accents, `#F7F7F5` header/footer strips, and `Space Grotesk` + `JetBrains Mono` typography.
+- [neo-retro-ui 2026-12-19] Fetched all 5 OfferCheck screens and design tokens from Stitch MCP (`projects/7076288474222544304`) and rebuilt `frontend/index.html`, `frontend/styles.css`, and `frontend/app.js` renderers in Neo-Retro Precision Lab style (`#F7F7F5` dot grid, `#18181B` 1px ink borders, `3px 3px 0px #18181B` offset shadows, `#0F4C3A` primary anchor, equal-height Profile cards) while preserving all existing DOM hooks, API/SSE flows, and modals; verified with `node --check frontend/app.js` and `git diff --check`.
+- [neo-retro-extension 2026-12-19] Fetched all 3 OfferCheck Extension Popup screens from Stitch MCP (`projects/7076288474222544304`) and redesigned `extension/popup.html` and `extension/popup.css` in Neo-Retro Precision Lab style (`400px` `#F7F7F5` dot-grid canvas, `#18181B` 1px ink borders, `3px 3px 0px #18181B` shadows, `#0F4C3A` primary CTAs, semantic badges, and amber-shadowed Not an Offer Letter card) while keeping all DOM IDs, Chrome APIs, and `extension/popup.js` handlers intact; verified with `node --check extension/popup.js` and `git diff --check`.
 
 ---
 
