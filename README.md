@@ -5,6 +5,25 @@
 **Live App:** [https://offercheck-lfok.onrender.com/](https://offercheck-lfok.onrender.com/)
 
 **Deployment status:** Render remains active. Firebase Hosting/Cloud Run and Vercel configuration files have been removed from this repository.
+
+## Chrome Extension
+
+1. Load `extension/` unpacked in Chrome — follow the [extension setup guide](extension/README.md).
+2. Add `chrome-extension://<ID>` to Render's `CHROME_EXTENSION_ORIGINS` setting (setup details are in the guide).
+3. Open the [live OfferCheck app](https://offercheck-lfok.onrender.com/) to sign in and review saved reports.
+
+### Popup preview
+
+<table>
+  <tr>
+    <td align="center"><strong>Input</strong><br><img src="docs/extension-screenshots/popup-input.png" width="260" alt="OfferCheck extension input view with Read page, Capture screen, and Clear actions"></td>
+    <td align="center"><strong>Live report</strong><br><img src="docs/extension-screenshots/popup-report-ask-to-confirm.png" width="260" alt="OfferCheck extension Ask to Confirm report with evidence, Save, and Copy summary actions"></td>
+    <td align="center"><strong>Not an offer</strong><br><img src="docs/extension-screenshots/popup-not-an-offer.png" width="260" alt="OfferCheck extension Not an offer letter information card"></td>
+  </tr>
+</table>
+
+The report badge displays **Verified**, **Ask to Confirm**, or **High Risk** as appropriate; the screenshot shows an **Ask to Confirm** example with **Save** and **Copy summary**. These are illustrative demo screens, not claims about a real employer.
+
 ## The problem
 
 Scams can borrow a real company’s name and look convincing. Candidates face impersonated recruiters, advance-fee traps, WhatsApp/Hinglish pitches, and spoofed email addresses.
@@ -31,7 +50,7 @@ Scams can borrow a real company’s name and look convincing. Candidates face im
 
 ## The solution
 
-OfferCheck extracts offer claims, checks companies, recruiters, and domains against live You.com search results, and inspects available email headers for SPF, DKIM, and Reply-To signals. A deterministic rule engine—not the language model—decides the verdict. The UI reports **HIGH RISK**, **COULD NOT VERIFY**, or **NO RED FLAGS FOUND**. The last label is not a guarantee of safety; a company with no verifiable footprint is not marked safe.
+OfferCheck extracts offer claims, checks companies, recruiters, and domains against live You.com search results, and inspects available email headers for SPF, DKIM, and Reply-To signals. A deterministic rule engine—not the language model—decides the verdict. The UI displays **High Risk**, **Ask to Confirm**, or **Verified**; the last label is not a guarantee, and missing evidence remains unconfirmed.
 
 ## What makes it different
 
@@ -129,7 +148,7 @@ Google OAuth credentials can also be supplied as a `client_secret.json` in `back
 For hosted deployments, configure a stable random `SESSION_SECRET`; startup fails if it is missing rather than generating a per-instance secret. Without database credentials, profiles and reports persist in the current browser only.
 Public `/analyze` requests are limited to 20,000 offer-text characters and 12 MB per request, with five requests per client address per 10 minutes and at most 16 pending jobs (15-minute TTL). The in-memory rate limit is per worker, so production deployments with multiple workers/serverless instances should also enable platform-level rate limiting.
 
-The backend allows `https://offercheck-lfok.onrender.com` by default. Add each published extension origin to `CHROME_EXTENSION_ORIGINS` as a comma-separated exact origin; requests use credentialed CORS. This enables cross-origin requests but does not make the current `SameSite=Lax` browser-session cookies a supported extension authentication flow. Design and test extension authentication separately before calling protected profile, saved-report, or Gmail endpoints.
+The backend allows `https://offercheck-lfok.onrender.com` by default. Add each published extension origin to `CHROME_EXTENSION_ORIGINS` as a comma-separated exact origin; requests use credentialed CORS. On HTTPS, an explicitly configured Chrome extension origin enables `SameSite=None; Secure` session cookies for popup authentication and report saving; the Google OAuth state cookie remains `SameSite=Lax`. After the Render setting is deployed, sign out and back in once to refresh an existing session cookie.
 
 Run the app from the repository root:
 
