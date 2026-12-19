@@ -36,6 +36,7 @@ if __package__:
         extract_offer_from_page,
     )
     from .investigator import investigate
+    from .job_post import analyze_job_post, extract_job_from_page
     from .llm import (
         NoJobOfferDetected,
         extract_offer_text_from_document,
@@ -63,6 +64,7 @@ else:
         extract_offer_from_page,
     )
     from investigator import investigate
+    from job_post import analyze_job_post, extract_job_from_page
     from llm import (
         NoJobOfferDetected,
         extract_offer_text_from_document,
@@ -158,6 +160,7 @@ class ExtractOfferRequest(BaseModel):
     url: str = Field(default="", max_length=2_048)
     title: str = Field(default="", max_length=500)
     truncated: bool = False
+    mode: Literal["offer", "job"] = "offer"
 
 
 class ProfileEducation(BaseModel):
@@ -269,6 +272,19 @@ async def extract_offer_from_page_endpoint(payload: ExtractOfferRequest):
             "reason": NO_PAGE_OFFER_REASON,
         }
     try:
+        if payload.mode == "job":
+            result = await extract_job_from_page(
+                payload.text,
+                payload.url,
+                payload.title,
+                payload.truncated,
+            )
+            return {
+                "is_offer": result["is_job"],
+                "offer_text": result["job_text"],
+                "source": result["source"],
+                "reason": result["reason"],
+            }
         return await extract_offer_from_page(
             payload.text,
             payload.url,
@@ -610,6 +626,60 @@ def not_offer_event() -> dict[str, str]:
     }
 
 
+@app.post("/api/analyze-job")
+async def analyze_job_post_endpoint(
+    request: Request,
+    text: str = Form(default=""),
+    url: str | None = Form(default=None),
+    profile_json: str = Form(default=""),
+    file: UploadFile | None = File(default=None),
+):
+    _enforce_analysis_rate_limit(request)
+    if len(text) > MAX_OFFER_TEXT_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Job post text must be {MAX_OFFER_TEXT_CHARS:,} characters or fewer.",
+        )
+    if len(profile_json) > MAX_PROFILE_JSON_CHARS:
+        raise HTTPException(status_code=413, detail="Profile data is too large.")
+
+    combined_text = text.strip()
+    if file is not None:
+        filename = file.filename or ""
+        content_type = file.content_type or ""
+        if content_type not in {"image/png", "image/jpeg", "image/webp"}:
+            raise HTTPException(status_code=415, detail="Screenshot must be PNG, JPEG or WebP.")
+        data = await file.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="File exceeds 10 MB")
+        model = os.getenv("EXTRACT_IMAGE_MODEL", "gemini-2.5-flash")
+        extracted_text = (await gemini_extract_image(data, content_type, model)).strip()
+        if extracted_text:
+            combined_text = f"{combined_text}\n\n{extracted_text}".strip() if combined_text else extracted_text
+
+    if not combined_text and url and url.strip():
+        combined_text = url.strip()
+    if not combined_text:
+        raise HTTPException(status_code=422, detail="Job post text, URL, or screenshot is required.")
+
+    if profile_json.strip():
+        try:
+            profile = UserProfile.model_validate_json(profile_json).model_dump()
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Profile data is invalid.") from error
+    else:
+        try:
+            profile = (
+                user_storage.get_profile(request.state.user_id)
+                if STABLE_SESSION_SECRET
+                else None
+            ) or UserProfile().model_dump()
+        except RuntimeError:
+            profile = UserProfile().model_dump()
+
+    return await analyze_job_post(combined_text, url=url, profile=profile)
+
+
 @app.post("/analyze", response_model=AnalyzeResponse, status_code=202)
 async def analyze(
     request: Request,
@@ -682,8 +752,8 @@ async def analyze(
                 if STABLE_SESSION_SECRET
                 else None
             ) or UserProfile().model_dump()
-        except RuntimeError as error:
-            raise _storage_error(error) from error
+        except RuntimeError:
+            profile = UserProfile().model_dump()
 
     _evict_expired_analysis_jobs()
     if len(jobs) >= MAX_PENDING_ANALYSIS_JOBS:

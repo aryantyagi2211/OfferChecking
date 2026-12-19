@@ -1084,7 +1084,514 @@ document.getElementById("openOfferCheck").addEventListener("click", () => {
 
 window.addEventListener("pagehide", () => {
   if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+  if (jobImagePreviewUrl) URL.revokeObjectURL(jobImagePreviewUrl);
 });
+
+/* ==================== JOB POST [BETA] MODE ==================== */
+const modeOfferBtn = document.getElementById("modeOfferBtn");
+const modeJobPostBtn = document.getElementById("modeJobPostBtn");
+const jobInputView = document.getElementById("jobInputView");
+const jobReportView = document.getElementById("jobReportView");
+const jobForm = document.getElementById("jobForm");
+const jobText = document.getElementById("jobText");
+const jobFile = document.getElementById("jobFile");
+const jobCharacterCount = document.getElementById("jobCharacterCount");
+const jobImagePreview = document.getElementById("jobImagePreview");
+const jobImagePreviewImage = document.getElementById("jobImagePreviewImage");
+const jobImagePreviewName = document.getElementById("jobImagePreviewName");
+const checkJobButton = document.getElementById("checkJobButton");
+const checkJobButtonLabel = checkJobButton.querySelector("span");
+const readJobPageButton = document.getElementById("readJobPageButton");
+const captureJobScreenButton = document.getElementById("captureJobScreenButton");
+const clearJobInputButton = document.getElementById("clearJobInputButton");
+const jobStatusMessage = document.getElementById("jobStatusMessage");
+const jobInputErrorMessage = document.getElementById("jobInputErrorMessage");
+const jobErrorMessage = document.getElementById("jobErrorMessage");
+const jobProgressSlot = document.getElementById("jobProgressSlot");
+const jobResultPanel = document.getElementById("jobResultPanel");
+const saveJobButton = document.getElementById("saveJobButton");
+const copyJobTakeawaysButton = document.getElementById("copyJobTakeawaysButton");
+const jobSaveStatus = document.getElementById("jobSaveStatus");
+const jobCopyStatus = document.getElementById("jobCopyStatus");
+
+let activeMode = "offer";
+let jobSelectedImage = null;
+let jobImagePreviewUrl = null;
+let jobActiveUrl = "";
+let currentJobReport = null;
+let jobAnalysisController = null;
+let jobAnalysisCancelled = false;
+
+function restoreOfferProgressHost() {
+  if (progressPanel.parentElement !== reportView) {
+    reportView.insertBefore(progressPanel, notOfferPanel);
+  }
+}
+
+function setMode(mode) {
+  activeMode = mode === "job" ? "job" : "offer";
+  const isJob = activeMode === "job";
+  modeOfferBtn.classList.toggle("is-active", !isJob);
+  modeOfferBtn.setAttribute("aria-selected", String(!isJob));
+  modeJobPostBtn.classList.toggle("is-active", isJob);
+  modeJobPostBtn.setAttribute("aria-selected", String(isJob));
+
+  if (isJob) {
+    inputView.hidden = true;
+    reportView.hidden = true;
+    if (currentJobReport && !jobResultPanel.hidden) {
+      jobInputView.hidden = true;
+      jobReportView.hidden = false;
+    } else {
+      jobReportView.hidden = true;
+      jobInputView.hidden = false;
+    }
+  } else {
+    restoreOfferProgressHost();
+    jobInputView.hidden = true;
+    jobReportView.hidden = true;
+    if (currentReport && !resultPanel.hidden) {
+      inputView.hidden = true;
+      reportView.hidden = false;
+    } else {
+      reportView.hidden = true;
+      inputView.hidden = false;
+    }
+  }
+}
+
+function setJobStatus(message) {
+  jobStatusMessage.textContent = message;
+}
+
+function setJobBusy(busy) {
+  checkJobButton.disabled = busy;
+  checkJobButtonLabel.textContent = busy ? "Checking…" : "Check job post →";
+}
+
+function updateJobCharacterCount() {
+  const count = jobText.value.length;
+  jobCharacterCount.textContent = `${count.toLocaleString()} character${count === 1 ? "" : "s"}`;
+}
+
+function setJobSelectedImage(file) {
+  if (jobImagePreviewUrl) {
+    URL.revokeObjectURL(jobImagePreviewUrl);
+    jobImagePreviewUrl = null;
+  }
+  jobSelectedImage = file || null;
+  if (!jobSelectedImage) {
+    jobImagePreview.hidden = true;
+    jobImagePreviewImage.removeAttribute("src");
+    jobImagePreviewName.textContent = "";
+    captureJobScreenButton.classList.remove("is-captured");
+    captureJobScreenButton.setAttribute("aria-pressed", "false");
+    return;
+  }
+  jobImagePreviewUrl = URL.createObjectURL(jobSelectedImage);
+  jobImagePreviewImage.src = jobImagePreviewUrl;
+  jobImagePreviewName.textContent = `${jobSelectedImage.name} (${formatFileSize(jobSelectedImage.size)})`;
+  jobImagePreview.hidden = false;
+}
+
+function clearJobResult() {
+  currentJobReport = null;
+  jobResultPanel.hidden = true;
+  jobErrorMessage.hidden = true;
+  jobInputErrorMessage.hidden = true;
+  hideProgressPreloader();
+  saveJobButton.disabled = false;
+  saveJobButton.textContent = "Save job";
+  jobSaveStatus.textContent = "";
+  jobSaveStatus.className = "save-status";
+  copyJobTakeawaysButton.disabled = false;
+  copyJobTakeawaysButton.textContent = "Copy takeaways";
+  jobCopyStatus.textContent = "";
+  jobCopyStatus.className = "save-status";
+}
+
+function resetJobInput() {
+  if (jobAnalysisController) {
+    jobAnalysisCancelled = true;
+    jobAnalysisController.abort();
+  }
+  jobText.value = "";
+  jobFile.value = "";
+  jobActiveUrl = "";
+  setJobSelectedImage(null);
+  readJobPageButton.classList.remove("is-captured");
+  readJobPageButton.setAttribute("aria-pressed", "false");
+  updateJobCharacterCount();
+  clearJobResult();
+  setJobStatus("Paste a job post, LinkedIn/Internshala URL, or read the active page.");
+}
+
+async function readJobPage() {
+  readJobPageButton.disabled = true;
+  jobInputErrorMessage.hidden = true;
+  setJobStatus("Reading active job page…");
+  const actionVersion = inputActionVersion;
+  try {
+    const tab = await getActiveTab();
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: extractVisiblePageText,
+      args: [MAX_PAGE_TEXT_CHARS]
+    });
+    const captured = result && result.result;
+    if (!captured || typeof captured.text !== "string" || !captured.text.trim()) {
+      throw new Error("No readable text found on this page. Paste the job description or capture the screen.");
+    }
+    if (actionVersion !== inputActionVersion) return;
+
+    setJobStatus("Extracting job post details…");
+    const extraction = await requestPageExtraction({
+      text: captured.text,
+      title: captured.title || "",
+      url: captured.url || "",
+      truncated: Boolean(captured.truncated),
+      mode: "job"
+    }, actionVersion);
+    if (!extraction || actionVersion !== inputActionVersion) return;
+
+    if (!extraction.is_offer || !String(extraction.offer_text || "").trim()) {
+      readJobPageButton.classList.remove("is-captured");
+      readJobPageButton.setAttribute("aria-pressed", "false");
+      const reason = String(extraction.reason || "").trim()
+        || "No job or internship posting found on this page.";
+      setJobStatus(reason);
+      jobInputErrorMessage.textContent = `${reason} Paste the job description manually or use Capture screen.`;
+      jobInputErrorMessage.hidden = false;
+      return;
+    }
+
+    jobActiveUrl = captured.url || "";
+    jobText.value = extraction.offer_text.trim();
+    updateJobCharacterCount();
+    readJobPageButton.classList.add("is-captured");
+    readJobPageButton.setAttribute("aria-pressed", "true");
+    setJobStatus(`Job post extracted (${jobText.value.length.toLocaleString()} characters). Review before checking.`);
+  } catch (error) {
+    if (actionVersion !== inputActionVersion) return;
+    setJobStatus("Could not read this page.");
+    jobInputErrorMessage.textContent = error instanceof Error ? error.message : "Could not read this page.";
+    jobInputErrorMessage.hidden = false;
+  } finally {
+    readJobPageButton.disabled = false;
+  }
+}
+
+async function captureJobScreen() {
+  captureJobScreenButton.disabled = true;
+  jobInputErrorMessage.hidden = true;
+  setJobStatus("Capturing visible tab…");
+  try {
+    const tab = await getActiveTab();
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
+      throw new Error("Could not capture a screenshot of this tab.");
+    }
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], "job-post-screenshot.png", { type: "image/png" });
+    setJobSelectedImage(file);
+    captureJobScreenButton.classList.add("is-captured");
+    captureJobScreenButton.setAttribute("aria-pressed", "true");
+    setJobStatus("Screenshot captured. Click Check job post → to analyze.");
+  } catch (error) {
+    setJobStatus("Could not capture this tab.");
+    jobInputErrorMessage.textContent = error instanceof Error ? error.message : "Could not capture this tab.";
+    jobInputErrorMessage.hidden = false;
+  } finally {
+    captureJobScreenButton.disabled = false;
+  }
+}
+
+function renderJobSignalPill(el, text, variant) {
+  el.textContent = text;
+  el.className = `job-signal-pill ${variant || ""}`.trim();
+}
+
+function renderJobSkills(container, skills, chipClass, emptyLabel) {
+  container.replaceChildren();
+  if (!Array.isArray(skills) || !skills.length) {
+    const empty = document.createElement("span");
+    empty.className = "job-chip-none";
+    empty.textContent = emptyLabel;
+    container.append(empty);
+    return;
+  }
+  for (const skill of skills) {
+    const chip = document.createElement("span");
+    chip.className = chipClass;
+    chip.textContent = skill;
+    container.append(chip);
+  }
+}
+
+function renderJobReport(data) {
+  const isWorth = data.verdict_level === "WORTH_APPLYING";
+  const score = Number.isInteger(data.fit_score) ? Math.max(0, Math.min(100, data.fit_score)) : 0;
+  currentJobReport = {
+    ...data,
+    report_id: data.report_id || reportId(),
+    created_at: data.created_at || new Date().toISOString()
+  };
+
+  const badge = document.getElementById("jobVerdictBadge");
+  badge.className = `verdict-badge ${isWorth ? "verified" : "ask-to-confirm"}`;
+  badge.textContent = data.verdict_label || (isWorth ? "Worth Applying" : "Check Carefully");
+
+  document.getElementById("jobFitScore").textContent = `${score} / 100`;
+  const bar = document.getElementById("jobFitBar");
+  bar.setAttribute("aria-valuenow", String(score));
+  const fill = document.getElementById("jobFitBarFill");
+  fill.style.width = `${Math.max(score, 4)}%`;
+  fill.className = `job-fit-bar-fill ${isWorth && score >= 60 ? "" : "is-confirm"}`.trim();
+
+  document.getElementById("jobResultHeadline").textContent = data.headline || "Job post evaluated";
+  document.getElementById("jobResultSummary").textContent = data.summary || "";
+
+  const signals = data.signals || {};
+  const verified = signals.company_verified === "Confirmed";
+  renderJobSignalPill(
+    document.getElementById("jobCompanyVerified"),
+    signals.company_verified || "Could not confirm",
+    verified ? "is-verified" : "is-confirm"
+  );
+  const freshness = signals.posting_freshness || "Unknown";
+  renderJobSignalPill(
+    document.getElementById("jobPostingFreshness"),
+    freshness,
+    freshness.toLowerCase().includes("active") ? "is-verified" : ""
+  );
+  const feeRisk = signals.fee_risk || "None found";
+  renderJobSignalPill(
+    document.getElementById("jobFeeRisk"),
+    feeRisk,
+    feeRisk === "None found" ? "" : "is-risk"
+  );
+
+  renderJobSkills(
+    document.getElementById("jobMatchedSkills"),
+    data.matched_skills,
+    "job-chip-match",
+    "None matched"
+  );
+  renderJobSkills(
+    document.getElementById("jobMissingSkills"),
+    data.missing_skills,
+    "job-chip-missing",
+    "None missing"
+  );
+
+  hideProgressPreloader();
+  jobResultPanel.hidden = false;
+  jobResultPanel.scrollIntoView({ block: "nearest" });
+}
+
+async function analyzeJobPost() {
+  const text = jobText.value.trim();
+  const file = jobSelectedImage;
+  if (!text && !file) {
+    jobInputErrorMessage.textContent = "Paste a job description, URL, or attach a screenshot first.";
+    jobInputErrorMessage.hidden = false;
+    jobText.focus();
+    return;
+  }
+
+  clearJobResult();
+  jobInputView.hidden = true;
+  jobReportView.hidden = false;
+  jobProgressSlot.append(progressPanel);
+  const jobSteps = new Map();
+  addProgressStep({ id: "job_extract", label: "Extracting role, skills & signals", status: "running" }, jobSteps);
+  addProgressStep({ id: "job_search", label: "Checking company legitimacy via You.com", status: "waiting" }, jobSteps);
+  addProgressStep({ id: "job_fit", label: "Scoring profile skill match", status: "waiting" }, jobSteps);
+  setJobBusy(true);
+
+  const controller = new AbortController();
+  jobAnalysisController = controller;
+  jobAnalysisCancelled = false;
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  try {
+    const body = new FormData();
+    if (text) body.append("text", text);
+    if (jobActiveUrl) body.append("url", jobActiveUrl);
+    else if (/^https?:\/\//i.test(text)) body.append("url", text);
+    if (file) body.append("file", file, file.name);
+
+    const response = await fetch(`${API_BASE}/api/analyze-job`, {
+      method: "POST",
+      credentials: "include",
+      body,
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      const responseText = await response.text();
+      throw new Error(readErrorBody(responseText, response.status));
+    }
+    const data = await response.json();
+    addProgressStep({ id: "job_extract", label: "Extracting role, skills & signals", status: "done" }, jobSteps);
+    addProgressStep({ id: "job_search", label: "Checking company legitimacy via You.com", status: "done" }, jobSteps);
+    addProgressStep({ id: "job_fit", label: "Scoring profile skill match", status: "done" }, jobSteps);
+    renderJobReport(data);
+    setJobStatus("Job post check complete.");
+  } catch (error) {
+    hideProgressPreloader();
+    if (!jobAnalysisCancelled) {
+      jobErrorMessage.textContent = networkErrorMessage(error, timedOut);
+      jobErrorMessage.hidden = false;
+      setJobStatus("Job post check did not complete.");
+    }
+  } finally {
+    window.clearTimeout(timeoutId);
+    if (jobAnalysisController === controller) jobAnalysisController = null;
+    setJobBusy(false);
+  }
+}
+
+async function saveJobReport() {
+  if (!currentJobReport) return;
+  saveJobButton.disabled = true;
+  saveJobButton.textContent = "Saving…";
+  jobSaveStatus.className = "save-status";
+  jobSaveStatus.textContent = "Checking your OfferCheck sign-in…";
+
+  const reportPayload = {
+    verdict_level: currentJobReport.verdict_level === "WORTH_APPLYING" ? "NO_RED_FLAGS_FOUND" : "UNVERIFIED",
+    headline: currentJobReport.headline,
+    summary: currentJobReport.summary,
+    relevance_score: currentJobReport.fit_score,
+    relevance_summary: `Job Post [BETA] · Company: ${currentJobReport.signals?.company_verified || "Unknown"}`,
+    matched_roles: currentJobReport.role ? [currentJobReport.role] : [],
+    skill_matches: currentJobReport.matched_skills || [],
+    gaps_or_flags: currentJobReport.missing_skills || [],
+    sources: currentJobReport.sources || [],
+    report_id: currentJobReport.report_id,
+    created_at: currentJobReport.created_at
+  };
+
+  try {
+    const authResponse = await fetch(`${API_BASE}/api/auth/me`, {
+      credentials: "include",
+      headers: { Accept: "application/json" }
+    });
+    if (!authResponse.ok) throw new Error(`Sign-in check returned HTTP ${authResponse.status}.`);
+    const auth = await authResponse.json();
+    if (!auth.authenticated) {
+      await chrome.storage.local.set({
+        [PENDING_REPORT_KEY]: {
+          id: currentJobReport.report_id,
+          report: reportPayload,
+          saved: true,
+          created_at: currentJobReport.created_at,
+          timestamp: new Date().toISOString()
+        }
+      });
+      await chrome.tabs.create({ url: `${API_BASE}/#offercheck-import` });
+      saveJobButton.textContent = "Continue on OfferCheck";
+      jobSaveStatus.textContent = "Sign in in the OfferCheck tab to finish saving this job.";
+      return;
+    }
+
+    const response = await fetch(
+      `${API_BASE}/api/reports/${encodeURIComponent(currentJobReport.report_id)}/save`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          saved: true,
+          report: reportPayload,
+          created_at: currentJobReport.created_at
+        })
+      }
+    );
+    if (!response.ok) throw new Error(`Saving returned HTTP ${response.status}.`);
+    const result = await response.json();
+    if (result.saved !== true || result.stored !== true) {
+      throw new Error("OfferCheck account storage is unavailable.");
+    }
+    saveJobButton.textContent = "Saved job";
+    jobSaveStatus.className = "save-status is-success";
+    jobSaveStatus.textContent = "Saved to your account. Find it in History and Saved.";
+  } catch (error) {
+    saveJobButton.disabled = false;
+    saveJobButton.textContent = "Save job";
+    jobSaveStatus.className = "save-status is-error";
+    jobSaveStatus.textContent = error instanceof Error ? error.message : "Could not save this job.";
+  }
+}
+
+async function copyJobTakeaways() {
+  if (!currentJobReport) return;
+  const matched = (currentJobReport.matched_skills || []).join(", ") || "None";
+  const missing = (currentJobReport.missing_skills || []).join(", ") || "None";
+  const text = [
+    `OfferCheck Job Post [BETA]: ${currentJobReport.verdict_label} (${currentJobReport.fit_score}/100)`,
+    `${currentJobReport.headline} — ${currentJobReport.summary}`,
+    `Company verified: ${currentJobReport.signals?.company_verified || "Unknown"}`,
+    `Matched skills: ${matched}`,
+    `Missing skills: ${missing}`
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    copyJobTakeawaysButton.textContent = "Copied";
+    jobCopyStatus.className = "save-status is-success";
+    jobCopyStatus.textContent = "Takeaways copied to clipboard.";
+  } catch {
+    jobCopyStatus.className = "save-status is-error";
+    jobCopyStatus.textContent = "Could not copy takeaways.";
+  }
+}
+
+modeOfferBtn.addEventListener("click", () => setMode("offer"));
+modeJobPostBtn.addEventListener("click", () => setMode("job"));
+jobForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void analyzeJobPost();
+});
+jobText.addEventListener("input", () => {
+  updateJobCharacterCount();
+  readJobPageButton.classList.remove("is-captured");
+  readJobPageButton.setAttribute("aria-pressed", "false");
+});
+jobFile.addEventListener("change", () => {
+  const file = jobFile.files && jobFile.files[0];
+  setJobSelectedImage(file || null);
+  if (file) {
+    jobInputErrorMessage.hidden = true;
+    setJobStatus("Screenshot selected. Click Check job post → to analyze.");
+  }
+});
+document.getElementById("removeJobImageButton").addEventListener("click", () => {
+  jobFile.value = "";
+  setJobSelectedImage(null);
+  setJobStatus("Screenshot removed.");
+});
+clearJobInputButton.addEventListener("click", resetJobInput);
+readJobPageButton.addEventListener("click", () => { void readJobPage(); });
+captureJobScreenButton.addEventListener("click", () => { void captureJobScreen(); });
+document.getElementById("backToJobInputButton").addEventListener("click", () => {
+  if (jobAnalysisController) {
+    jobAnalysisCancelled = true;
+    jobAnalysisController.abort();
+    setJobStatus("Job post check stopped.");
+  }
+  jobErrorMessage.hidden = true;
+  hideProgressPreloader();
+  jobReportView.hidden = true;
+  jobInputView.hidden = false;
+  setJobBusy(false);
+});
+saveJobButton.addEventListener("click", () => { void saveJobReport(); });
+copyJobTakeawaysButton.addEventListener("click", () => { void copyJobTakeaways(); });
+updateJobCharacterCount();
 
 updateCharacterCount();
 void refreshAuthStatus();
