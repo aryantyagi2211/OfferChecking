@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Shared OfferCheck Report</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/share.css">
+    <script src="/share.js" defer></script>
+  </head>
+  <body>
+    <main class="share-shell">
+      <header class="share-header">
+        <div class="share-brand">
+          <span class="share-mark" aria-hidden="true">O</span>
+          <span>OfferCheck</span>
+        </div>
+        <span class="share-kicker">SHARED REPORT</span>
+      </header>
+
+      <p id="shareStatus" class="share-status" role="status" aria-live="polite">Loading shared report…</p>
+
+      <article id="sharedReport" class="share-report" hidden>
+        <div class="share-report-top">
+          <span id="shareVerdict" class="share-verdict"></span>
+          <span id="shareFitScore" class="share-fit-score"></span>
+        </div>
+        <p id="shareContext" class="share-context"></p>
+        <h1 id="shareHeadline"></h1>
+        <p id="shareSummary" class="share-summary"></p>
+        <section id="shareSignalsSection" class="share-section" hidden>
+          <h2>Signals</h2>
+          <ul id="shareSignals" class="share-list"></ul>
+        </section>
+        <section id="shareClaimsSection" class="share-section" hidden>
+          <h2>Evidence checks</h2>
+          <div id="shareClaims" class="share-claims"></div>
+        </section>
+        <section id="shareAdviceSection" class="share-section" hidden>
+          <h2>Next steps</h2>
+          <ul id="shareAdvice" class="share-list"></ul>
+        </section>
+        <section id="shareSourcesSection" class="share-section" hidden>
+          <h2>Cited sources</h2>
+          <ul id="shareSources" class="share-sources"></ul>
+        </section>
+        <footer class="share-footer">
+          <span>Evidence is a snapshot from when this report was generated.</span>
+          <button id="downloadSharedPdf" type="button">Download PDF</button>
+        </footer>
+      </article>
+    </main>
+  </body>
+</html>

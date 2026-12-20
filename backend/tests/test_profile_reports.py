@@ -213,6 +213,116 @@ def check_suspicious_links_and_separate_red_flags():
     assert "suspicious_link" not in legitimate_flags
 
 
+async def check_public_report_shares():
+    with tempfile.TemporaryDirectory() as directory:
+        config = {
+            "OFFER_CHECK_STORAGE_DIR": directory,
+            "OFFER_CHECK_PUBLIC_URL": "https://share.example.test",
+            "DATABASE_URL": "",
+            "SUPABASE_DB_URL": "",
+            "UPSTASH_REDIS_REST_URL": "",
+            "UPSTASH_REDIS_REST_TOKEN": "",
+            "VERCEL": "",
+        }
+        transport = httpx.ASGITransport(app=app_module.app)
+        with patch.dict(os.environ, config):
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as client:
+                offer = {
+                    "verdict_level": "HIGH_RISK",
+                    "headline": "Fee requested from applicant@example.com",
+                    "summary": "Call +91 98765 43210 before paying.",
+                    "email_metadata": {"from": "applicant@example.com"},
+                    "access_token": "private-token-value",
+                    "offer_text": "Private original email body",
+                    "red_flags": ["Contact applicant@example.com"],
+                    "claims": [{
+                        "claim_id": "c1",
+                        "status": "CONTRADICTED",
+                        "text": "Email applicant@example.com",
+                        "reason": "Phone +91 98765 43210",
+                        "highlight": "Private original email body",
+                        "evidence_ids": ["e1"],
+                    }],
+                    "sources": [{
+                        "id": "e1",
+                        "url": "https://company.example/fraud?token=private&ref=official",
+                        "title": "Official notice",
+                        "domain": "company.example",
+                        "source_type": "official",
+                        "snippet": "Contact applicant@example.com",
+                    }],
+                }
+                created = await client.post(
+                    "/api/reports/share",
+                    json={"kind": "offer", "report": offer},
+                )
+                assert created.status_code == 200
+                share = created.json()
+                assert share["share_url"].startswith("https://share.example.test/share/")
+                assert len(share["token"]) >= 30
+
+                response = await client.get(f"/api/share/{share['token']}")
+                assert response.status_code == 200
+                snapshot = response.json()
+                assert snapshot["kind"] == "offer"
+                report = snapshot["report"]
+                assert report["verdict_level"] == "HIGH_RISK"
+                assert "email_metadata" not in report
+                assert "access_token" not in report
+                assert "offer_text" not in report
+                assert "highlight" not in report["claims"][0]
+                serialized = json.dumps(snapshot)
+                assert "applicant@example.com" not in serialized
+                assert "98765 43210" not in serialized
+                assert "private-token-value" not in serialized
+                assert "token=private" not in serialized
+                assert "ref=official" in report["sources"][0]["url"]
+
+                page = await client.get(f"/share/{share['token']}?print=1")
+                assert page.status_code == 200
+                assert "sharedReport" in page.text and "share.js" in page.text
+                assert page.headers["x-robots-tag"] == "noindex, nofollow"
+                assert (await client.get("/api/share/not-a-valid-token")).status_code == 404
+
+                job_report = {
+                    "verdict_level": "WORTH_APPLYING",
+                    "verdict_label": "Worth Applying",
+                    "fit_score": 84,
+                    "headline": "Strong skill match",
+                    "summary": "Role summary.",
+                    "company": "Example Co",
+                    "role": "Data Analyst",
+                    "url": "https://jobs.example.test/role?session=private&source=board",
+                    "signals": {
+                        "company_verified": "Confirmed",
+                        "posting_freshness": "Active",
+                        "fee_risk": "None found",
+                        "private_email_header": "applicant@example.com",
+                    },
+                    "matched_skills": ["Python"],
+                    "missing_skills": ["Tableau"],
+                    "user_profile": {"name": "Private User"},
+                }
+                job_share = await client.post(
+                    "/api/reports/share",
+                    json={"kind": "job_post", "report": job_report},
+                )
+                assert job_share.status_code == 200
+                shared_job = (await client.get(f"/api/share/{job_share.json()['token']}")).json()
+                assert shared_job["kind"] == "job_post"
+                assert shared_job["report"]["fit_score"] == 84
+                assert shared_job["report"]["signals"] == {
+                    "company_verified": "Confirmed",
+                    "posting_freshness": "Active",
+                    "fee_risk": "None found",
+                }
+                assert "user_profile" not in shared_job["report"]
+                assert "session=" not in shared_job["report"]["url"]
+
+
 async def check_profile_and_report_api():
     with tempfile.TemporaryDirectory() as directory:
         config = {
@@ -685,6 +795,7 @@ if __name__ == "__main__":
     check_profile_relevance()
     check_dynamic_report_advice()
     check_suspicious_links_and_separate_red_flags()
+    asyncio.run(check_public_report_shares())
     asyncio.run(check_profile_and_report_api())
     asyncio.run(check_account_scoped_remote_sync())
     asyncio.run(check_analysis_includes_relevance())

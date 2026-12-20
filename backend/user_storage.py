@@ -135,6 +135,15 @@ def _postgres_connect():
             cursor.execute(
                 "ALTER TABLE offercheck_reports ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ"
             )
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS offercheck_shares (
+                    token_hash TEXT PRIMARY KEY,
+                    payload JSONB NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
         connection.commit()
         return connection
     except psycopg.Error as error:
@@ -420,3 +429,81 @@ def clear_reports(user_id: str) -> int:
     data["reports"] = {}
     _write_local(user_id, data)
     return count
+
+
+def _share_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _share_file_path(token_hash: str) -> Path | None:
+    if os.getenv("VERCEL"):
+        return None
+    directory = Path(
+        os.getenv("OFFER_CHECK_STORAGE_DIR", str(Path(tempfile.gettempdir()) / "offercheck"))
+    )
+    return directory / "shares" / f"{token_hash}.json"
+
+
+def put_share(token: str, snapshot: dict[str, Any]) -> None:
+    token_hash = _share_token_hash(token)
+    if _redis_config():
+        _redis_command(
+            "SET",
+            f"offercheck:share:{token_hash}",
+            json.dumps(snapshot, ensure_ascii=False),
+        )
+        return
+    if _postgres_url():
+        from psycopg.types.json import Jsonb
+
+        with _postgres_session() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO offercheck_shares (token_hash, payload)
+                VALUES (%s, %s)
+                ON CONFLICT (token_hash) DO UPDATE SET payload = EXCLUDED.payload
+                """,
+                (token_hash, Jsonb(snapshot)),
+            )
+        return
+
+    path = _share_file_path(token_hash)
+    if path is None:
+        raise RuntimeError("Persistent public-share storage is not configured.")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+        try:
+            temporary.chmod(0o600)
+        except OSError:
+            pass
+        temporary.replace(path)
+    except OSError as error:
+        raise RuntimeError("Could not write public-share storage.") from error
+
+
+def get_share(token: str) -> dict[str, Any] | None:
+    token_hash = _share_token_hash(token)
+    if _redis_config():
+        value = _redis_command("GET", f"offercheck:share:{token_hash}")
+        return json.loads(value) if value else None
+    if _postgres_url():
+        with _postgres_session() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT payload FROM offercheck_shares WHERE token_hash = %s",
+                (token_hash,),
+            )
+            row = cursor.fetchone()
+            return row["payload"] if row else None
+
+    path = _share_file_path(token_hash)
+    if path is None or not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError("Could not read public-share storage.") from error
+    if not isinstance(payload, dict):
+        raise RuntimeError("Public-share storage has an invalid format.")
+    return payload

@@ -1550,24 +1550,21 @@ async function loadReportLists(savedOnly = false) {
     const report = record.report || {};
     const card = document.createElement("article");
     card.className = "report-history-card";
-    const topRow = document.createElement("div");
-    topRow.className = "report-history-top";
-    const titleGroup = document.createElement("div");
-    titleGroup.className = "report-history-title-group";
     const heading = document.createElement("h2");
     heading.textContent = report.headline || "Offer check";
+    const meta = document.createElement("div");
+    meta.className = "report-history-meta";
     const verdict = verdictPresentation(report.verdict_level || "UNVERIFIED");
     const verdictBadge = document.createElement("span");
     verdictBadge.className = `badge ${verdict.className}`;
     verdictBadge.textContent = verdict.label;
-    titleGroup.append(heading, verdictBadge);
-    const meta = document.createElement("span");
-    meta.className = "report-history-meta";
+    const date = document.createElement("span");
+    date.className = "report-history-date";
     const score = Number.isInteger(report.relevance_score)
       ? `FIT: ${report.relevance_score} / 100 • `
       : "";
-    meta.textContent = `${score}${formatReportDate(record.created_at)}`;
-    topRow.append(titleGroup, meta);
+    date.textContent = `${score}${formatReportDate(record.created_at)}`;
+    meta.append(verdictBadge, date);
     const summary = document.createElement("p");
     summary.className = "report-history-summary";
     summary.textContent = report.summary || report.relevance_summary || "";
@@ -1590,7 +1587,7 @@ async function loadReportLists(savedOnly = false) {
     open.textContent = "Open report";
     open.addEventListener("click", () => loadHistoricalReport(record.id));
     actions.append(remove, save, open);
-    card.append(topRow, summary, actions);
+    card.append(heading, meta, summary, actions);
     container.append(card);
   }
 }
@@ -1876,6 +1873,55 @@ async function shareResult() {
   document.getElementById("shareButton").textContent = "Copied";
 }
 
+async function copyReportShareLink() {
+  if (!currentReport) return;
+  const button = document.getElementById("copyShareLinkButton");
+  const status = document.getElementById("reportShareStatus");
+  button.disabled = true;
+  button.textContent = "Creating link…";
+  status.textContent = "Preparing a public report snapshot…";
+  try {
+    const response = await fetch("/api/reports/share", {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "offer", report: currentReport })
+    });
+    if (!response.ok) {
+      let detail = `Share service returned HTTP ${response.status}.`;
+      try {
+        const body = await response.json();
+        if (typeof body.detail === "string") detail = body.detail;
+      } catch {}
+      throw new Error(detail);
+    }
+    const result = await response.json();
+    const shareUrl = new URL(result.share_url);
+    if (!/^https?:$/.test(shareUrl.protocol) || !/^\/share\/[A-Za-z0-9_-]+\/?$/.test(shareUrl.pathname)) {
+      throw new Error("Share service returned an invalid link.");
+    }
+    await navigator.clipboard.writeText(shareUrl.href);
+    button.textContent = "Copied ✓";
+    status.textContent = "Public report link copied.";
+    window.setTimeout(() => {
+      button.textContent = "Copy share link";
+      status.textContent = "";
+    }, 2000);
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Could not create or copy the share link.";
+    console.warn("Could not copy the report share link.", error);
+    button.textContent = "Copy share link";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function printReport() {
+  document.body.classList.add("printing-report");
+  window.print();
+  window.setTimeout(() => document.body.classList.remove("printing-report"), 1000);
+}
+
 document.getElementById("checkButton").addEventListener("click", () => {
   if (!offerText.value.trim() && !attachedFile) {
     document.getElementById("errorNote").textContent = "Paste an offer or add a file first.";
@@ -1952,6 +1998,10 @@ document.getElementById("saveProfileDetailsButton").addEventListener(
   () => saveProfileSection("details")
 );
 document.getElementById("toggleSaveCurrentReport").addEventListener("click", saveCurrentReport);
+document.getElementById("downloadReportButton").addEventListener("click", printReport);
+document.getElementById("copyShareLinkButton").addEventListener("click", () => {
+  void copyReportShareLink();
+});
 document.getElementById("clearHistoryButton").addEventListener("click", clearReportHistory);
 document.getElementById("googleLoginButton").addEventListener("click", loginWithGoogle);
 document.getElementById("signOutButton").addEventListener("click", signOutGoogle);

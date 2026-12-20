@@ -450,6 +450,148 @@ test("Copy summary includes verdict, signals, and a valid source link", async ()
   assert.equal(context.copyStatus.textContent, "Summary copied to clipboard.");
 });
 
+test("Saved jobs keep the complete job report payload and reopen inside the popup", async () => {
+  const saved = [];
+  const report = {
+    report_id: "job-report-1",
+    verdict_level: "WORTH_APPLYING",
+    verdict_label: "Worth Applying",
+    fit_score: 84,
+    headline: "Strong skill match",
+    summary: "A relevant role.",
+    signals: { company_verified: "Confirmed", posting_freshness: "Active", fee_risk: "None found" },
+    matched_skills: ["Python"],
+    missing_skills: ["Tableau"],
+    role: "Data Analyst",
+    company: "Example Co",
+    url: "https://jobs.example.test/role",
+    created_at: "2026-12-20T00:00:00Z"
+  };
+  const context = {
+    currentJobReport: report,
+    saveJobButton: { disabled: false, textContent: "Save job" },
+    jobSaveStatus: { className: "", textContent: "" },
+    MAX_SAVED_JOBS: 20,
+    readSavedJobs: async () => saved,
+    writeSavedJobs: async jobs => { saved.splice(0, saved.length, ...jobs); },
+    renderSavedJobs() {},
+    getCurrentJobUrl: () => report.url,
+    syncJobReportToAccount: async () => false,
+    refreshJobSaveButton: async () => {},
+    window: { setTimeout() { return 1; } },
+    Date,
+    Number
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "saveJobReport")}\nglobalThis.save = saveJobReport;`,
+    context
+  );
+  await context.save();
+
+  const entry = saved[0];
+  assert.equal(saved.length, 1);
+  assert.equal(entry.title, "Data Analyst");
+  assert.equal(entry.company, "Example Co");
+  assert.equal(entry.verdict, "Worth Applying");
+  assert.equal(entry.fit_score, 84);
+  assert.equal(entry.url, "https://jobs.example.test/role");
+  assert.ok(entry.saved_at);
+  for (const field of [
+    "verdict_level",
+    "fit_score",
+    "headline",
+    "summary",
+    "signals",
+    "matched_skills",
+    "missing_skills",
+    "role",
+    "company",
+    "url"
+  ]) {
+    assert.deepEqual(entry.report[field], report[field]);
+  }
+
+  let selectedReport = null;
+  const reopenContext = {
+    savedJobsDrawer: { hidden: false },
+    savedJobsToggle: { setAttribute(name, value) { this[name] = value; } },
+    setMode: mode => { reopenContext.mode = mode; },
+    jobInputView: { hidden: false },
+    jobReportView: { hidden: true },
+    renderJobReport: value => { selectedReport = value; }
+  };
+  vm.createContext(reopenContext);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "openSavedJob")}\nglobalThis.open = openSavedJob;`,
+    reopenContext
+  );
+  reopenContext.open(entry);
+  assert.equal(reopenContext.mode, "job");
+  assert.equal(reopenContext.jobInputView.hidden, true);
+  assert.equal(reopenContext.jobReportView.hidden, false);
+  assert.equal(selectedReport.headline, report.headline);
+  assert.equal(selectedReport.url, report.url);
+});
+
+test("Saved job history keeps only the newest 20 valid entries", () => {
+  const context = { MAX_SAVED_JOBS: 20 };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "normalizeSavedJobs")}\nglobalThis.normalize = normalizeSavedJobs;`,
+    context
+  );
+  const entries = Array.from({ length: 22 }, (_, index) => ({
+    id: `job-${index}`,
+    report: { role: "Analyst" }
+  }));
+  const normalized = context.normalize([...entries, { id: "invalid" }]);
+
+  assert.equal(normalized.length, 20);
+  assert.equal(normalized[0].id, "job-0");
+  assert.equal(normalized[19].id, "job-19");
+});
+
+test("Extension share and PDF actions create and use a public print link", async () => {
+  const openedTabs = [];
+  const fetchCalls = [];
+  const context = {
+    API_BASE: "https://offercheck.example",
+    URL,
+    fetch: async (url, options) => {
+      fetchCalls.push({ url, options });
+      return {
+        ok: true,
+        json: async () => ({
+          share_url: "https://offercheck.example/share/abcdefghijklmnopqrstuvwxyz123456"
+        })
+      };
+    },
+    readErrorBody: () => "Share request failed.",
+    chrome: { tabs: { create: async options => openedTabs.push(options) } }
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    `${getFunctionSource(popupSource, "createPublicShareUrl")}\n${getFunctionSource(popupSource, "openPrintableReport")}\nglobalThis.openPdf = openPrintableReport;`,
+    context
+  );
+  const button = { disabled: false, textContent: "Download PDF" };
+  const status = { className: "", textContent: "" };
+  await context.openPdf({ headline: "Job report" }, "job_post", button, status);
+
+  assert.equal(fetchCalls[0].url, "https://offercheck.example/api/reports/share");
+  assert.equal(fetchCalls[0].options.credentials, "include");
+  assert.deepEqual(JSON.parse(fetchCalls[0].options.body), {
+    kind: "job_post",
+    report: { headline: "Job report" }
+  });
+  assert.equal(
+    openedTabs[0].url,
+    "https://offercheck.example/share/abcdefghijklmnopqrstuvwxyz123456?print=1"
+  );
+  assert.match(status.textContent, /opened in a new tab/);
+});
+
 test("Popup Save sends authenticated cookies and saves directly without opening a tab", async () => {
   const requests = [];
   const openedTabs = [];

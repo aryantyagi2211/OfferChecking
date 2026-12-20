@@ -198,9 +198,15 @@
               <a class="website-link" href="https://offercheck-lfok.onrender.com/" target="_blank" rel="noopener noreferrer">Open full report</a>
             </div>
             <button id="copySummaryButton" class="copy-summary-button" type="button">Copy summary</button>
+            <div class="result-actions-row">
+              <button id="downloadOfferPdfButton" class="copy-summary-button" type="button">Download PDF</button>
+              <button id="shareOfferLinkButton" class="copy-summary-button" type="button">Share link</button>
+            </div>
           </div>
           <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
           <p id="copyStatus" class="save-status" role="status" aria-live="polite"></p>
+          <p id="offerShareStatus" class="save-status" role="status" aria-live="polite"></p>
+          <p id="offerPdfStatus" class="save-status" role="status" aria-live="polite"></p>
         </section>
       </section>
 
@@ -212,10 +218,22 @@
               <p class="eyebrow">JOB POST CHECK</p>
               <h1 id="jobInputHeading">Check before you apply</h1>
             </div>
-            <div class="heading-actions">
+            <div class="heading-actions saved-jobs-heading-actions">
+              <button id="savedJobsToggle" class="saved-jobs-toggle" type="button" aria-expanded="false" aria-controls="savedJobsDrawer">
+                Saved (<span id="savedJobsCount">0</span>)
+              </button>
               <button id="clearJobInputButton" class="clear-input-button" type="button">Clear</button>
             </div>
           </div>
+
+          <section id="savedJobsDrawer" class="saved-jobs-drawer" aria-label="Saved jobs" hidden>
+            <div class="saved-jobs-heading">
+              <h2>Saved jobs</h2>
+              <span class="saved-jobs-cap">LATEST 20</span>
+            </div>
+            <div id="savedJobsList" class="saved-jobs-list"></div>
+            <p id="savedJobsStatus" class="save-status" role="status" aria-live="polite"></p>
+          </section>
 
           <div class="quick-actions" role="group" aria-label="Capture job post context">
             <button id="readJobPageButton" class="quick-action" type="button" aria-pressed="false">
@@ -331,9 +349,15 @@
               <button id="saveJobButton" class="save-report-button" type="button">Save job</button>
               <button id="copyJobTakeawaysButton" class="copy-summary-button" type="button">Copy takeaways</button>
             </div>
+            <div class="result-actions-row">
+              <button id="downloadJobPdfButton" class="copy-summary-button" type="button">Download PDF</button>
+              <button id="shareJobLinkButton" class="copy-summary-button" type="button">Share link</button>
+            </div>
           </div>
           <p id="jobSaveStatus" class="save-status" role="status" aria-live="polite"></p>
           <p id="jobCopyStatus" class="save-status" role="status" aria-live="polite"></p>
+          <p id="jobShareStatus" class="save-status" role="status" aria-live="polite"></p>
+          <p id="jobPdfStatus" class="save-status" role="status" aria-live="polite"></p>
         </section>
       </section>
     </main>

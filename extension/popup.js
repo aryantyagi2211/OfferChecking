@@ -1,6 +1,8 @@
 const API_BASE = "https://offercheck-lfok.onrender.com";
 const PENDING_TEXT_KEY = "offercheckPendingText";
 const PENDING_REPORT_KEY = "offercheckPendingReport";
+const SAVED_JOBS_KEY = "offercheckSavedJobs-v1";
+const MAX_SAVED_JOBS = 20;
 const OFFER_CHECK_EXTENSION_ID = "mkpacickekcohnkpkjhdihneeaccifpj";
 const REQUEST_TIMEOUT_MS = 180000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -35,6 +37,10 @@ const captureScreenButton = document.getElementById("captureScreenButton");
 const clearInputButton = document.getElementById("clearInputButton");
 const copySummaryButton = document.getElementById("copySummaryButton");
 const copyStatus = document.getElementById("copyStatus");
+const shareOfferLinkButton = document.getElementById("shareOfferLinkButton");
+const downloadOfferPdfButton = document.getElementById("downloadOfferPdfButton");
+const offerShareStatus = document.getElementById("offerShareStatus");
+const offerPdfStatus = document.getElementById("offerPdfStatus");
 let selectedImage = null;
 let imagePreviewUrl = null;
 let currentReport = null;
@@ -103,6 +109,13 @@ function clearResult() {
   copySummaryButton.textContent = "Copy summary";
   copyStatus.textContent = "";
   copyStatus.className = "save-status";
+  shareOfferLinkButton.disabled = false;
+  shareOfferLinkButton.textContent = "Share link";
+  downloadOfferPdfButton.disabled = false;
+  offerShareStatus.textContent = "";
+  offerShareStatus.className = "save-status";
+  offerPdfStatus.textContent = "";
+  offerPdfStatus.className = "save-status";
 }
 
 function showError(message) {
@@ -875,6 +888,77 @@ async function copyReportSummary() {
   }
 }
 
+async function createPublicShareUrl(report, kind) {
+  const response = await fetch(`${API_BASE}/api/reports/share`, {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, report })
+  });
+  if (!response.ok) {
+    const responseText = await response.text();
+    throw new Error(readErrorBody(responseText, response.status));
+  }
+  const result = await response.json();
+  const shareUrl = new URL(result.share_url);
+  const apiUrl = new URL(API_BASE);
+  if (
+    shareUrl.origin !== apiUrl.origin ||
+    !/^\/share\/[A-Za-z0-9_-]{20,128}\/?$/.test(shareUrl.pathname)
+  ) {
+    throw new Error("OfferCheck returned an invalid share link.");
+  }
+  return shareUrl;
+}
+
+async function copyPublicReportLink(report, kind, button, status) {
+  if (!report || button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Creating link…";
+  status.className = "save-status";
+  status.textContent = "Creating a public report snapshot…";
+  try {
+    const shareUrl = await createPublicShareUrl(report, kind);
+    await navigator.clipboard.writeText(shareUrl.href);
+    button.textContent = "Copied ✓";
+    status.textContent = "Public report link copied.";
+    window.setTimeout(() => {
+      button.textContent = "Share link";
+      button.disabled = false;
+    }, 1600);
+  } catch (error) {
+    button.textContent = "Share link";
+    button.disabled = false;
+    status.className = "save-status is-error";
+    status.textContent = error instanceof Error ? error.message : "Could not create or copy the share link.";
+  }
+}
+
+async function openPrintableReport(report, kind, button, status) {
+  if (!report || button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Preparing…";
+  status.className = "save-status";
+  status.textContent = "Preparing the printable report…";
+  try {
+    const shareUrl = await createPublicShareUrl(report, kind);
+    shareUrl.searchParams.set("print", "1");
+    if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create) {
+      await chrome.tabs.create({ url: shareUrl.href });
+    } else {
+      const tab = window.open(shareUrl.href, "_blank", "noopener,noreferrer");
+      if (!tab) throw new Error("The printable report tab was blocked by the browser.");
+    }
+    status.textContent = "Printable report opened in a new tab.";
+  } catch (error) {
+    status.className = "save-status is-error";
+    status.textContent = error instanceof Error ? error.message : "Could not open the printable report.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Download PDF";
+  }
+}
+
 function parseSseFrame(frame, onEvent) {
   const data = frame
     .split("\n")
@@ -1073,6 +1157,12 @@ clearInputButton.addEventListener("click", resetInput);
 copySummaryButton.addEventListener("click", () => {
   void copyReportSummary();
 });
+shareOfferLinkButton.addEventListener("click", () => {
+  void copyPublicReportLink(currentReport, "offer", shareOfferLinkButton, offerShareStatus);
+});
+downloadOfferPdfButton.addEventListener("click", () => {
+  void openPrintableReport(currentReport, "offer", downloadOfferPdfButton, offerPdfStatus);
+});
 
 saveReportButton.addEventListener("click", () => {
   void saveReport();
@@ -1110,6 +1200,15 @@ const jobErrorMessage = document.getElementById("jobErrorMessage");
 const jobProgressSlot = document.getElementById("jobProgressSlot");
 const jobResultPanel = document.getElementById("jobResultPanel");
 const saveJobButton = document.getElementById("saveJobButton");
+const shareJobLinkButton = document.getElementById("shareJobLinkButton");
+const downloadJobPdfButton = document.getElementById("downloadJobPdfButton");
+const jobShareStatus = document.getElementById("jobShareStatus");
+const jobPdfStatus = document.getElementById("jobPdfStatus");
+const savedJobsToggle = document.getElementById("savedJobsToggle");
+const savedJobsCount = document.getElementById("savedJobsCount");
+const savedJobsDrawer = document.getElementById("savedJobsDrawer");
+const savedJobsList = document.getElementById("savedJobsList");
+const savedJobsStatus = document.getElementById("savedJobsStatus");
 const copyJobTakeawaysButton = document.getElementById("copyJobTakeawaysButton");
 const jobSaveStatus = document.getElementById("jobSaveStatus");
 const jobCopyStatus = document.getElementById("jobCopyStatus");
@@ -1204,10 +1303,204 @@ function clearJobResult() {
   saveJobButton.textContent = "Save job";
   jobSaveStatus.textContent = "";
   jobSaveStatus.className = "save-status";
+  shareJobLinkButton.disabled = false;
+  shareJobLinkButton.textContent = "Share link";
+  downloadJobPdfButton.disabled = false;
+  jobShareStatus.textContent = "";
+  jobShareStatus.className = "save-status";
+  jobPdfStatus.textContent = "";
+  jobPdfStatus.className = "save-status";
   copyJobTakeawaysButton.disabled = false;
   copyJobTakeawaysButton.textContent = "Copy takeaways";
   jobCopyStatus.textContent = "";
   jobCopyStatus.className = "save-status";
+}
+
+function normalizeSavedJobs(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(item => item && typeof item === "object" && typeof item.id === "string" && item.report)
+    .slice(0, MAX_SAVED_JOBS);
+}
+
+async function readSavedJobs() {
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+      const stored = await chrome.storage.local.get(SAVED_JOBS_KEY);
+      return normalizeSavedJobs(stored[SAVED_JOBS_KEY]);
+    }
+  } catch (chromeError) {
+    try {
+      const fallback = JSON.parse(localStorage.getItem(SAVED_JOBS_KEY) || "[]");
+      return normalizeSavedJobs(fallback);
+    } catch (localError) {
+      throw new Error("Saved jobs could not be read from extension or browser storage.");
+    }
+  }
+
+  try {
+    const fallback = JSON.parse(localStorage.getItem(SAVED_JOBS_KEY) || "[]");
+    return normalizeSavedJobs(fallback);
+  } catch (error) {
+    throw new Error("Saved jobs could not be read from browser storage.");
+  }
+}
+
+async function writeSavedJobs(jobs) {
+  const boundedJobs = normalizeSavedJobs(jobs);
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+      await chrome.storage.local.set({ [SAVED_JOBS_KEY]: boundedJobs });
+      return;
+    }
+  } catch (chromeError) {
+    try {
+      localStorage.setItem(SAVED_JOBS_KEY, JSON.stringify(boundedJobs));
+      return;
+    } catch (localError) {
+      throw new Error("Saved jobs could not be written to extension or browser storage.");
+    }
+  }
+
+  try {
+    localStorage.setItem(SAVED_JOBS_KEY, JSON.stringify(boundedJobs));
+  } catch (error) {
+    throw new Error("Saved jobs could not be written to browser storage.");
+  }
+}
+
+function renderSavedJobs(jobs) {
+  savedJobsCount.textContent = String(jobs.length);
+  savedJobsList.replaceChildren();
+
+  if (!jobs.length) {
+    const empty = document.createElement("p");
+    empty.className = "saved-job-empty";
+    empty.textContent = "No saved jobs yet";
+    savedJobsList.append(empty);
+    return;
+  }
+
+  for (const job of jobs) {
+    const card = document.createElement("article");
+    card.className = "saved-job-card";
+
+    const openReport = document.createElement("button");
+    openReport.className = "saved-job-open";
+    openReport.type = "button";
+    openReport.setAttribute("aria-label", `Open ${job.title || job.role || "saved job"} report`);
+    const title = document.createElement("strong");
+    title.textContent = job.title || job.role || "Role not listed";
+    const meta = document.createElement("span");
+    meta.className = "saved-job-meta";
+    const company = document.createElement("span");
+    company.textContent = job.company || "Company not listed";
+    const verdict = document.createElement("span");
+    const worthApplying = job.verdict === "Worth Applying";
+    verdict.className = `saved-job-verdict${worthApplying ? " is-worth" : ""}`;
+    verdict.textContent = worthApplying ? "Worth Applying" : "Check Carefully";
+    const score = document.createElement("span");
+    const fitScore = Number.isFinite(Number(job.fit_score)) ? Number(job.fit_score) : 0;
+    score.textContent = `${fitScore}/100`;
+    meta.append(company, verdict, score);
+    openReport.append(title, meta);
+    openReport.addEventListener("click", () => openSavedJob(job));
+
+    const actions = document.createElement("div");
+    actions.className = "saved-job-actions";
+    const openUrl = document.createElement("button");
+    openUrl.className = "saved-job-action";
+    openUrl.type = "button";
+    openUrl.textContent = "↗";
+    openUrl.title = "Open job URL";
+    openUrl.setAttribute("aria-label", "Open job URL");
+    openUrl.disabled = !getSafeJobUrl(job.url);
+    openUrl.addEventListener("click", () => { void openSavedJobUrl(job.url); });
+    const remove = document.createElement("button");
+    remove.className = "saved-job-action";
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.title = "Remove saved job";
+    remove.setAttribute("aria-label", "Remove saved job");
+    remove.addEventListener("click", () => { void removeSavedJob(job.id); });
+    actions.append(openUrl, remove);
+    card.append(openReport, actions);
+    savedJobsList.append(card);
+  }
+}
+
+async function refreshSavedJobs() {
+  try {
+    const jobs = await readSavedJobs();
+    savedJobsStatus.textContent = "";
+    savedJobsStatus.className = "save-status";
+    renderSavedJobs(jobs);
+    await refreshJobSaveButton(jobs);
+  } catch (error) {
+    savedJobsList.replaceChildren();
+    savedJobsStatus.className = "save-status is-error";
+    savedJobsStatus.textContent = error instanceof Error ? error.message : "Could not load saved jobs.";
+  }
+}
+
+function getSafeJobUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+  } catch (error) {
+    return "";
+  }
+}
+
+async function openSavedJobUrl(value) {
+  const url = getSafeJobUrl(value);
+  if (!url) return;
+  try {
+    if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create) {
+      await chrome.tabs.create({ url });
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  } catch (error) {
+    savedJobsStatus.className = "save-status is-error";
+    savedJobsStatus.textContent = "Could not open this job URL.";
+  }
+}
+
+function openSavedJob(job) {
+  if (!job || !job.report) return;
+  savedJobsDrawer.hidden = true;
+  savedJobsToggle.setAttribute("aria-expanded", "false");
+  setMode("job");
+  jobInputView.hidden = true;
+  jobReportView.hidden = false;
+  renderJobReport({ ...job.report, url: job.url || job.report.url || "" });
+}
+
+async function removeSavedJob(id) {
+  try {
+    const jobs = await readSavedJobs();
+    await writeSavedJobs(jobs.filter(job => job.id !== id));
+    savedJobsStatus.textContent = "";
+    await refreshSavedJobs();
+  } catch (error) {
+    savedJobsStatus.className = "save-status is-error";
+    savedJobsStatus.textContent = error instanceof Error ? error.message : "Could not remove this saved job.";
+  }
+}
+
+async function refreshJobSaveButton(jobs = null) {
+  if (!currentJobReport) return;
+  try {
+    const savedJobs = jobs || await readSavedJobs();
+    const isSaved = savedJobs.some(job => job.id === currentJobReport.report_id);
+    saveJobButton.textContent = isSaved ? "Saved job" : "Save job";
+  } catch (error) {
+    saveJobButton.textContent = "Save job";
+    jobSaveStatus.className = "save-status is-error";
+    jobSaveStatus.textContent = error instanceof Error ? error.message : "Could not read saved jobs.";
+  }
 }
 
 function resetJobInput() {
@@ -1387,6 +1680,7 @@ function renderJobReport(data) {
   hideProgressPreloader();
   jobResultPanel.hidden = false;
   jobResultPanel.scrollIntoView({ block: "nearest" });
+  void refreshJobSaveButton();
 }
 
 async function analyzeJobPost() {
@@ -1455,27 +1749,23 @@ async function analyzeJobPost() {
   }
 }
 
-async function saveJobReport() {
-  if (!currentJobReport) return;
-  saveJobButton.disabled = true;
-  saveJobButton.textContent = "Saving…";
-  jobSaveStatus.className = "save-status";
-  jobSaveStatus.textContent = "Checking your OfferCheck sign-in…";
-
-  const reportPayload = {
-    verdict_level: currentJobReport.verdict_level === "WORTH_APPLYING" ? "NO_RED_FLAGS_FOUND" : "UNVERIFIED",
-    headline: currentJobReport.headline,
-    summary: currentJobReport.summary,
-    relevance_score: currentJobReport.fit_score,
-    relevance_summary: `Job Post [BETA] · Company: ${currentJobReport.signals?.company_verified || "Unknown"}`,
-    matched_roles: currentJobReport.role ? [currentJobReport.role] : [],
-    skill_matches: currentJobReport.matched_skills || [],
-    gaps_or_flags: currentJobReport.missing_skills || [],
-    sources: currentJobReport.sources || [],
-    report_id: currentJobReport.report_id,
-    created_at: currentJobReport.created_at
+function accountJobReportPayload(report) {
+  return {
+    verdict_level: report.verdict_level === "WORTH_APPLYING" ? "NO_RED_FLAGS_FOUND" : "UNVERIFIED",
+    headline: report.headline,
+    summary: report.summary,
+    relevance_score: report.fit_score,
+    relevance_summary: `Job Post [BETA] · Company: ${report.signals?.company_verified || "Unknown"}`,
+    matched_roles: report.role ? [report.role] : [],
+    skill_matches: report.matched_skills || [],
+    gaps_or_flags: report.missing_skills || [],
+    sources: report.sources || [],
+    report_id: report.report_id,
+    created_at: report.created_at
   };
+}
 
+async function syncJobReportToAccount(job, saved) {
   try {
     const authResponse = await fetch(`${API_BASE}/api/auth/me`, {
       credentials: "include",
@@ -1483,48 +1773,103 @@ async function saveJobReport() {
     });
     if (!authResponse.ok) throw new Error(`Sign-in check returned HTTP ${authResponse.status}.`);
     const auth = await authResponse.json();
-    if (!auth.authenticated) {
-      await chrome.storage.local.set({
-        [PENDING_REPORT_KEY]: {
-          id: currentJobReport.report_id,
-          report: reportPayload,
-          saved: true,
-          created_at: currentJobReport.created_at,
-          timestamp: new Date().toISOString()
-        }
-      });
-      await chrome.tabs.create({ url: `${API_BASE}/#offercheck-import` });
-      saveJobButton.textContent = "Continue on OfferCheck";
-      jobSaveStatus.textContent = "Sign in in the OfferCheck tab to finish saving this job.";
-      return;
-    }
+    if (!auth.authenticated) return false;
 
     const response = await fetch(
-      `${API_BASE}/api/reports/${encodeURIComponent(currentJobReport.report_id)}/save`,
+      `${API_BASE}/api/reports/${encodeURIComponent(job.id)}/save`,
       {
         method: "POST",
         credentials: "include",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({
-          saved: true,
-          report: reportPayload,
-          created_at: currentJobReport.created_at
+          saved,
+          report: saved ? accountJobReportPayload(job.report) : null,
+          created_at: job.saved_at
         })
       }
     );
-    if (!response.ok) throw new Error(`Saving returned HTTP ${response.status}.`);
+    if (!response.ok) throw new Error(`Account save returned HTTP ${response.status}.`);
     const result = await response.json();
-    if (result.saved !== true || result.stored !== true) {
+    if (result.saved !== saved || result.stored !== true) {
       throw new Error("OfferCheck account storage is unavailable.");
     }
-    saveJobButton.textContent = "Saved job";
-    jobSaveStatus.className = "save-status is-success";
-    jobSaveStatus.textContent = "Saved to your account. Find it in History and Saved.";
+    return true;
   } catch (error) {
-    saveJobButton.disabled = false;
+    throw new Error(error instanceof Error ? error.message : "Could not sync this job to your account.");
+  }
+}
+
+function getCurrentJobUrl() {
+  const candidate = currentJobReport?.url || jobActiveUrl ||
+    (/^https?:\/\//i.test(jobText.value.trim())
+      ? jobText.value.trim()
+      : (jobText.value.match(/https?:\/\/[^\s<>"']+/i) || [""])[0].replace(/[),.;]+$/, ""));
+  return getSafeJobUrl(candidate);
+}
+
+async function saveJobReport() {
+  if (!currentJobReport) return;
+  saveJobButton.disabled = true;
+  saveJobButton.textContent = "Saving…";
+  jobSaveStatus.className = "save-status";
+  jobSaveStatus.textContent = "";
+
+  try {
+    const jobs = await readSavedJobs();
+    const existing = jobs.find(job => job.id === currentJobReport.report_id);
+    if (existing) {
+      await writeSavedJobs(jobs.filter(job => job.id !== existing.id));
+      renderSavedJobs(jobs.filter(job => job.id !== existing.id));
+      saveJobButton.textContent = "Save job";
+      jobSaveStatus.textContent = "Removed from this device's saved jobs.";
+      try {
+        if (await syncJobReportToAccount(existing, false)) {
+          jobSaveStatus.textContent = "Removed from this device and your account.";
+        }
+      } catch (error) {
+        jobSaveStatus.className = "save-status is-error";
+        jobSaveStatus.textContent = `Removed locally; account sync failed: ${error.message}`;
+      }
+      await refreshJobSaveButton();
+    } else {
+      const report = { ...currentJobReport, url: getCurrentJobUrl() };
+      const entry = {
+        id: report.report_id,
+        title: report.role || "Role not listed",
+        role: report.role || "Role not listed",
+        company: report.company || "Company not listed",
+        verdict: report.verdict_label || (report.verdict_level === "WORTH_APPLYING" ? "Worth Applying" : "Check Carefully"),
+        fit_score: Number.isFinite(Number(report.fit_score)) ? Number(report.fit_score) : 0,
+        url: report.url,
+        saved_at: new Date().toISOString(),
+        report
+      };
+      const updatedJobs = [entry, ...jobs.filter(job => job.id !== entry.id)].slice(0, MAX_SAVED_JOBS);
+      await writeSavedJobs(updatedJobs);
+      renderSavedJobs(updatedJobs);
+      saveJobButton.textContent = "Saved ✓";
+      jobSaveStatus.textContent = "Saved on this device.";
+      window.setTimeout(() => {
+        if (currentJobReport && currentJobReport.report_id === entry.id) {
+          void refreshJobSaveButton();
+        }
+      }, 1600);
+      try {
+        if (await syncJobReportToAccount(entry, true)) {
+          jobSaveStatus.className = "save-status is-success";
+          jobSaveStatus.textContent = "Saved on this device and your account.";
+        }
+      } catch (error) {
+        jobSaveStatus.className = "save-status is-error";
+        jobSaveStatus.textContent = `Saved locally; account sync failed: ${error.message}`;
+      }
+    }
+  } catch (error) {
     saveJobButton.textContent = "Save job";
     jobSaveStatus.className = "save-status is-error";
-    jobSaveStatus.textContent = error instanceof Error ? error.message : "Could not save this job.";
+    jobSaveStatus.textContent = error instanceof Error ? error.message : "Could not update saved jobs.";
+  } finally {
+    saveJobButton.disabled = false;
   }
 }
 
@@ -1575,6 +1920,12 @@ document.getElementById("removeJobImageButton").addEventListener("click", () => 
   setJobStatus("Screenshot removed.");
 });
 clearJobInputButton.addEventListener("click", resetJobInput);
+savedJobsToggle.addEventListener("click", () => {
+  const isOpening = savedJobsDrawer.hidden;
+  savedJobsToggle.setAttribute("aria-expanded", String(isOpening));
+  savedJobsDrawer.hidden = !isOpening;
+  if (isOpening) void refreshSavedJobs();
+});
 readJobPageButton.addEventListener("click", () => { void readJobPage(); });
 captureJobScreenButton.addEventListener("click", () => { void captureJobScreen(); });
 document.getElementById("backToJobInputButton").addEventListener("click", () => {
@@ -1591,7 +1942,14 @@ document.getElementById("backToJobInputButton").addEventListener("click", () => 
 });
 saveJobButton.addEventListener("click", () => { void saveJobReport(); });
 copyJobTakeawaysButton.addEventListener("click", () => { void copyJobTakeaways(); });
+shareJobLinkButton.addEventListener("click", () => {
+  void copyPublicReportLink(currentJobReport, "job_post", shareJobLinkButton, jobShareStatus);
+});
+downloadJobPdfButton.addEventListener("click", () => {
+  void openPrintableReport(currentJobReport, "job_post", downloadJobPdfButton, jobPdfStatus);
+});
 updateJobCharacterCount();
+void refreshSavedJobs();
 
 updateCharacterCount();
 void refreshAuthStatus();

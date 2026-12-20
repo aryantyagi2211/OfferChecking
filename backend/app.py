@@ -3,18 +3,21 @@ import email
 import email.policy
 import json
 import os
+import re
 import secrets
 import time
 import uuid
 from collections import OrderedDict, deque
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from pydantic import BaseModel, Field
@@ -149,6 +152,8 @@ PROFILE_COOKIE_SECURE = any(os.getenv(marker) for marker in HOSTED_RUNTIME_MARKE
 STABLE_SESSION_SECRET = bool(os.getenv("SESSION_SECRET", "").strip())
 MAX_ANALYZE_REQUEST_BYTES = 12 * 1024 * 1024
 MAX_EXTRACT_OFFER_REQUEST_BYTES = 96 * 1024
+MAX_SHARE_REQUEST_BYTES = 512 * 1024
+PUBLIC_SHARE_BASE_URL_DEFAULT = "https://offercheck-lfok.onrender.com"
 
 
 class AnalyzeResponse(BaseModel):
@@ -203,16 +208,169 @@ class ReportSaveRequest(BaseModel):
     created_at: str | None = None
 
 
+class ReportShareRequest(BaseModel):
+    report: dict
+    kind: Literal["offer", "job_post"] | None = None
+
+
+_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+_PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\s().-]*){9,14}\d(?!\w)")
+_TOKEN_TEXT_RE = re.compile(
+    r"\b(?:bearer\s+|(?:access|refresh|id)[_-]?token\s*[:=]\s*)"
+    r"[A-Za-z0-9._~+/-]+=*",
+    re.IGNORECASE,
+)
+_SHARE_VERDICTS = {"HIGH_RISK", "UNVERIFIED", "NO_RED_FLAGS_FOUND"}
+_CLAIM_STATUSES = {"SUPPORTED", "CONTRADICTED", "UNVERIFIED"}
+_SOURCE_TYPES = {"official", "job_board", "news", "forum", "unknown"}
+_PRIVATE_QUERY_KEYS = {"access_token", "auth", "code", "credential", "email", "key", "session", "token", "user"}
+
+
+def _share_text(value: object, max_chars: int = 500) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = value[:max_chars]
+    cleaned = _TOKEN_TEXT_RE.sub("[redacted]", cleaned)
+    cleaned = _EMAIL_RE.sub("[redacted email]", cleaned)
+    cleaned = _PHONE_RE.sub("[redacted phone]", cleaned)
+    return "".join(char for char in cleaned if char in "\n\t" or ord(char) >= 32).strip()
+
+
+def _share_text_list(value: object, max_items: int = 20, max_chars: int = 300) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [
+        cleaned
+        for item in value[:max_items]
+        if (cleaned := _share_text(item, max_chars))
+    ]
+
+
+def _share_url(value: object) -> str:
+    if not isinstance(value, str) or len(value) > 2048:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return ""
+        if parsed.username or parsed.password:
+            return ""
+        host = parsed.hostname.lower()
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        query = urlencode([
+            (key, _share_text(item, 200))
+            for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+            if key.casefold() not in _PRIVATE_QUERY_KEYS
+            and not re.search(r"token|secret|auth|credential|email|session|code|key|user", key, re.IGNORECASE)
+        ])
+        return urlunsplit((parsed.scheme, host, _share_text(parsed.path, 1500), query, ""))
+    except ValueError:
+        return ""
+
+
+def _share_sources(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    sources: list[dict[str, str]] = []
+    for source in value[:30]:
+        if not isinstance(source, dict):
+            continue
+        url = _share_url(source.get("url"))
+        if not url:
+            continue
+        source_type = source.get("source_type")
+        sources.append({
+            "id": _share_text(source.get("id"), 80),
+            "url": url,
+            "title": _share_text(source.get("title"), 300) or url,
+            "domain": _share_text(source.get("domain"), 160),
+            "source_type": source_type if isinstance(source_type, str) and source_type in _SOURCE_TYPES else "unknown",
+            "snippet": _share_text(source.get("snippet"), 800),
+        })
+    return sources
+
+
+def _sanitize_share_snapshot(report: dict, requested_kind: str | None) -> dict:
+    is_job_post = requested_kind == "job_post" or (
+        requested_kind is None
+        and ("fit_score" in report or "verdict_label" in report)
+    )
+    kind = "job_post" if is_job_post else "offer"
+    verdict = report.get("verdict_level")
+    if kind == "job_post":
+        verdict = verdict if isinstance(verdict, str) and verdict in {"WORTH_APPLYING", "CHECK_CAREFULLY"} else "CHECK_CAREFULLY"
+        signals = report.get("signals")
+        signals = signals if isinstance(signals, dict) else {}
+        fit_score = report.get("fit_score")
+        snapshot = {
+            "verdict_level": verdict,
+            "verdict_label": "Worth Applying" if verdict == "WORTH_APPLYING" else "Check Carefully",
+            "fit_score": max(0, min(100, fit_score)) if type(fit_score) is int else 0,
+            "headline": _share_text(report.get("headline"), 240),
+            "summary": _share_text(report.get("summary"), 1000),
+            "company": _share_text(report.get("company"), 160),
+            "role": _share_text(report.get("role"), 160),
+            "url": _share_url(report.get("url")),
+            "signals": {
+                "company_verified": _share_text(signals.get("company_verified"), 100),
+                "posting_freshness": _share_text(signals.get("posting_freshness"), 100),
+                "fee_risk": _share_text(signals.get("fee_risk"), 160),
+            },
+            "matched_skills": _share_text_list(report.get("matched_skills"), 12, 100),
+            "missing_skills": _share_text_list(report.get("missing_skills"), 12, 100),
+            "sources": _share_sources(report.get("sources")),
+        }
+    else:
+        verdict = verdict if isinstance(verdict, str) and verdict in _SHARE_VERDICTS else "UNVERIFIED"
+        claims = []
+        raw_claims = report.get("claims")
+        claim_rows = raw_claims[:40] if isinstance(raw_claims, list) else []
+        for claim in claim_rows:
+            if not isinstance(claim, dict):
+                continue
+            status = claim.get("status")
+            claims.append({
+                "claim_id": _share_text(claim.get("claim_id"), 80),
+                "status": status if isinstance(status, str) and status in _CLAIM_STATUSES else "UNVERIFIED",
+                "text": _share_text(claim.get("text"), 240),
+                "reason": _share_text(claim.get("reason"), 400),
+                "evidence_ids": _share_text_list(claim.get("evidence_ids"), 12, 80),
+            })
+        relevance_score = report.get("relevance_score")
+        snapshot = {
+            "verdict_level": verdict,
+            "headline": _share_text(report.get("headline"), 240),
+            "summary": _share_text(report.get("summary"), 1000),
+            "company": _share_text(report.get("company"), 160),
+            "role": _share_text(report.get("role"), 160),
+            "red_flags": _share_text_list(report.get("red_flags"), 20, 300),
+            "claims": claims,
+            "cant_verify": _share_text_list(report.get("cant_verify"), 20, 300),
+            "do_this": _share_text_list(report.get("do_this"), 12, 300),
+            "ask_them": _share_text_list(report.get("ask_them"), 12, 300),
+            "relevance_score": max(0, min(100, relevance_score))
+            if type(relevance_score) is int else None,
+            "sources": _share_sources(report.get("sources")),
+        }
+    return {
+        "kind": kind,
+        "report": snapshot,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 @app.middleware("http")
 async def identify_browser(request: Request, call_next):
     if request.url.path == "/health":
         return await call_next(request)
-    if request.url.path in {"/analyze", "/api/extract-offer"}:
-        max_request_bytes = (
-            MAX_ANALYZE_REQUEST_BYTES
-            if request.url.path == "/analyze"
-            else MAX_EXTRACT_OFFER_REQUEST_BYTES
-        )
+    request_limits = {
+        "/analyze": (MAX_ANALYZE_REQUEST_BYTES, "Analysis request exceeds the 12 MB limit."),
+        "/api/extract-offer": (MAX_EXTRACT_OFFER_REQUEST_BYTES, "Page extraction request exceeds the 96 KB limit."),
+        "/api/reports/share": (MAX_SHARE_REQUEST_BYTES, "Share snapshot request exceeds the 512 KB limit."),
+    }
+    if request.url.path in request_limits:
+        max_request_bytes, limit_message = request_limits[request.url.path]
         content_length = request.headers.get("content-length")
         if content_length:
             try:
@@ -225,14 +383,14 @@ async def identify_browser(request: Request, call_next):
             if request_bytes > max_request_bytes:
                 return JSONResponse(
                     status_code=413,
-                    content={
-                        "detail": (
-                            "Analysis request exceeds the 12 MB limit."
-                            if request.url.path == "/analyze"
-                            else "Page extraction request exceeds the 96 KB limit."
-                        )
-                    },
+                    content={"detail": limit_message},
                 )
+    if (
+        request.url.path == "/api/reports/share"
+        or request.url.path.startswith("/api/share/")
+        or request.url.path.startswith("/share/")
+    ):
+        return await call_next(request)
     authenticated_user = authenticated_user_from_request(request)
     identity = user_storage.user_id_from_cookie(
         request.cookies.get(user_storage.IDENTITY_COOKIE)
@@ -311,9 +469,12 @@ MAX_HINT_FIELD_CHARS = 300
 ANALYSIS_RATE_WINDOW_SECONDS = 10 * 60
 ANALYSIS_RATE_MAX_REQUESTS = 5
 MAX_RATE_LIMIT_CLIENTS = 10_000
+SHARE_RATE_WINDOW_SECONDS = 60 * 60
+SHARE_RATE_MAX_REQUESTS = 30
 
 jobs: dict[str, dict] = {}
 analysis_requests: OrderedDict[str, deque[float]] = OrderedDict()
+share_requests: OrderedDict[str, deque[float]] = OrderedDict()
 
 
 def _client_rate_limit_key(request: Request) -> str:
@@ -342,6 +503,28 @@ def _enforce_analysis_rate_limit(request: Request) -> str:
     while len(analysis_requests) > MAX_RATE_LIMIT_CLIENTS:
         analysis_requests.popitem(last=False)
     return client_key
+
+
+def _enforce_share_rate_limit(request: Request) -> None:
+    now = time.monotonic()
+    client_key = _client_rate_limit_key(request)
+    timestamps = share_requests.setdefault(client_key, deque())
+    while timestamps and now - timestamps[0] >= SHARE_RATE_WINDOW_SECONDS:
+        timestamps.popleft()
+    if len(timestamps) >= SHARE_RATE_MAX_REQUESTS:
+        retry_after = max(
+            1,
+            int(SHARE_RATE_WINDOW_SECONDS - (now - timestamps[0]) + 0.999),
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many share links created. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    timestamps.append(now)
+    share_requests.move_to_end(client_key)
+    while len(share_requests) > MAX_RATE_LIMIT_CLIENTS:
+        share_requests.popitem(last=False)
 
 
 def _evict_expired_analysis_jobs(now: float | None = None) -> None:
@@ -375,6 +558,70 @@ def _storage_mode() -> str:
         return user_storage.storage_mode()
     except RuntimeError as error:
         raise _storage_error(error) from error
+
+
+@app.post("/api/reports/share")
+def create_report_share(payload: ReportShareRequest, request: Request):
+    _enforce_share_rate_limit(request)
+    snapshot = _sanitize_share_snapshot(payload.report, payload.kind)
+    token = secrets.token_urlsafe(24)
+    try:
+        user_storage.put_share(token, snapshot)
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+
+    public_base = os.getenv("OFFER_CHECK_PUBLIC_URL", "").strip().rstrip("/")
+    if not public_base:
+        public_base = (
+            str(request.base_url).rstrip("/")
+            if request.url.hostname in {"localhost", "127.0.0.1", "::1", "testserver"}
+            else PUBLIC_SHARE_BASE_URL_DEFAULT
+        )
+    if not public_base.startswith(("https://", "http://")):
+        raise HTTPException(
+            status_code=503,
+            detail="OFFER_CHECK_PUBLIC_URL must be an HTTP(S) base URL.",
+        )
+    return {
+        "share_url": f"{public_base}/share/{token}",
+        "token": token,
+    }
+
+
+@app.get("/api/share/{token}")
+def read_public_share(token: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", token):
+        raise HTTPException(status_code=404, detail="Shared report was not found.")
+    try:
+        snapshot = user_storage.get_share(token)
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Shared report was not found.")
+    return JSONResponse(
+        content=snapshot,
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+    )
+
+
+@app.get("/share/{token}", response_class=HTMLResponse)
+def read_public_share_page(token: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", token):
+        raise HTTPException(status_code=404, detail="Shared report was not found.")
+    try:
+        snapshot = user_storage.get_share(token)
+    except RuntimeError as error:
+        raise _storage_error(error) from error
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Shared report was not found.")
+    try:
+        page = (FRONTEND_ROOT / "share.html").read_text(encoding="utf-8")
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Shared report page is unavailable.") from error
+    return HTMLResponse(
+        content=page,
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+    )
 
 
 @app.get("/api/profile")

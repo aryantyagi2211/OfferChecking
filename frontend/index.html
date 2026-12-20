@@ -321,6 +321,12 @@
 
           <!-- Result View -->
           <section class="result-view hidden flex flex-col gap-gutter-xl" id="resultView">
+            <div class="report-actions" role="group" aria-label="Report actions">
+              <button class="secondary-button report-action-button" id="downloadReportButton" type="button">Download PDF</button>
+              <button class="secondary-button report-action-button" id="copyShareLinkButton" type="button">Copy share link</button>
+              <span class="report-share-status" id="reportShareStatus" role="status" aria-live="polite"></span>
+            </div>
+
             <!-- Band 1: Top Summary Row (Verdict Card + Profile Fit Card) -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-stretch">
               <div id="verdictCard" class="verdict-card lg:col-span-8"></div>

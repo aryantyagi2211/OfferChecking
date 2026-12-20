@@ -294,6 +294,8 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [x] Unsave removes a report from Saved immediately and persists the unsaved state
 - [x] Audit follow-up: corroborate official domains, recover cleanly from SSE/search failures, paginate Gmail, and bound public analysis jobs and input
 - [x] Gmail picker classifies cleaned email bodies with sender, subject, and attachments; unrelated/application-receipt emails are excluded
+- [x] Extension Job Post [BETA] saved jobs persist locally with complete report payloads, reopen in-popup, and support separate open/remove actions
+- [x] Web and extension reports provide sanitized public share links and print-to-PDF actions; public links render without login
 
 ---
 
@@ -409,6 +411,8 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [job-post-beta 2026-12-19] Fetched the 2 Job Post Check [BETA] Stitch screens (`projects/7076288474222544304`), added `POST /api/analyze-job` (`backend/job_post.py`, `backend/app.py`) reusing LLM extraction, You.com search, and `score_relevance`, and added the `Offer` | `Job post [BETA]` mode switcher, input/report views, and `#progressPanel` preloader reuse in `extension/popup.html`, `extension/popup.css`, and `extension/popup.js`.
 - [job-post-actions 2026-12-19] Removed the `Open full report` button from the Job Post Check [BETA] report view in `extension/popup.html` and arranged `Save job` and `Copy takeaways` in a 2-column `.result-actions-row`.
 - [job-post-extract-fix 2026-12-19] Added `mode="job"` LLM/fallback page extraction (`extract_job_from_page`) to `POST /api/extract-offer` in `backend/job_post.py` and `backend/app.py`, wired `readJobPage()` in `extension/popup.js` to strip page noise, and verified `POST /api/analyze-job` + `POST /api/extract-offer` route registration.
+- [saved-jobs-report-export 2026-12-20] Added capped local extension job history with reopen/remove/open-URL actions, plus web report print-to-PDF and summary/link clipboard actions; preserved account sync and existing report hooks.
+- [public-report-sharing 2026-12-20] Added token-based sanitized public report snapshots, no-login share pages, real share-link copying, extension PDF tabs, and regression tests; validated API, syntax, and diff checks.
 
 ---
 
