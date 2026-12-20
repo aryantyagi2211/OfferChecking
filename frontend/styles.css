@@ -995,12 +995,21 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
   .email-card .secondary-button { align-self: flex-end; }
 }
 
-.report-actions {
+.report-header {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.report-actions {
+  display: none;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
 }
+#reportView:has(#resultView:not(.hidden)) .report-actions { display: flex; }
 .report-action-button {
   display: inline-flex;
   align-items: center;
@@ -1022,11 +1031,14 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
 .report-action-button:hover:not(:disabled) { background: var(--surface-subtle); }
 .report-action-button:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 #18181B; }
 .report-share-status {
-  flex: 1 0 100%;
+  display: none;
+  margin: -12px 0 0;
   color: var(--accent);
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
+  text-align: right;
 }
+#reportView:has(#resultView:not(.hidden)) #reportShareStatus:not(:empty) { display: block; }
 
 @media (max-width: 480px) {
   .report-actions { gap: 8px; }
@@ -1073,6 +1085,7 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
   body.printing-report #sourcesDrawer,
   body.printing-report #overlay,
   body.printing-report .report-actions,
+  body.printing-report #reportShareStatus,
   body.printing-report #toggleSaveCurrentReport,
   body.printing-report #reportStorageStatus,
   body.printing-report #demoFallbackNote,

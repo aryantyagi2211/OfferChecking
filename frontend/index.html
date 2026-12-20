@@ -277,9 +277,15 @@
       <!-- ==================== REPORT VIEW ==================== -->
       <section class="report-view hidden view-enter" id="reportView" aria-label="Offer report">
         <div class="w-full max-w-[1200px] mx-auto px-4 sm:px-gutter-lg py-gutter-xl flex flex-col gap-gutter-lg">
-          <div class="flex items-center justify-between gap-gutter-md">
+          <div class="report-header">
             <h1 class="font-display text-display-lg-mobile text-light-on-surface" id="reportHeading">Your report</h1>
+            <div class="report-actions" role="group" aria-label="Report actions">
+              <button class="secondary-button report-action-button hidden" id="toggleSaveCurrentReport" type="button">Save report</button>
+              <button class="secondary-button report-action-button" id="downloadReportButton" type="button">Download PDF</button>
+              <button class="secondary-button report-action-button" id="copyShareLinkButton" type="button">Copy share link</button>
+            </div>
           </div>
+          <span class="report-share-status" id="reportShareStatus" role="status" aria-live="polite"></span>
           <p class="workspace-status text-verified font-mono text-mono-sm m-0 empty:hidden" id="reportStorageStatus" role="status" aria-live="polite"></p>
 
           <!-- Investigating View -->
@@ -320,13 +326,6 @@
 
           <!-- Result View -->
           <section class="result-view hidden flex flex-col gap-gutter-xl" id="resultView">
-            <div class="report-actions" role="group" aria-label="Report actions">
-              <button class="secondary-button report-action-button hidden" id="toggleSaveCurrentReport" type="button">Save report</button>
-              <button class="secondary-button report-action-button" id="downloadReportButton" type="button">Download PDF</button>
-              <button class="secondary-button report-action-button" id="copyShareLinkButton" type="button">Copy share link</button>
-              <span class="report-share-status" id="reportShareStatus" role="status" aria-live="polite"></span>
-            </div>
-
             <!-- Band 1: Top Summary Row (Verdict Card + Profile Fit Card) -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-stretch">
               <div id="verdictCard" class="verdict-card lg:col-span-8"></div>
