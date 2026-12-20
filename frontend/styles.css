@@ -1002,23 +1002,34 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
   gap: 10px;
 }
 .report-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
   min-height: 36px;
   padding: 7px 12px;
   border: 1px solid #18181B;
   border-radius: 2px;
   background: #FFFFFF;
-  box-shadow: 2px 2px 0px #18181B;
+  box-shadow: 3px 3px 0px #18181B;
   color: #18181B;
   font-family: 'JetBrains Mono', monospace;
   font-size: 11.5px;
   font-weight: 600;
+  cursor: pointer;
+  transition: transform 100ms var(--ease-lab), box-shadow 100ms var(--ease-lab), background-color 150ms ease;
 }
-.report-action-button:hover { background: var(--surface-subtle); }
-.report-action-button:active { transform: translate(2px, 2px); box-shadow: 0 0 0 #18181B; }
+.report-action-button:hover:not(:disabled) { background: var(--surface-subtle); }
+.report-action-button:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 #18181B; }
 .report-share-status {
+  flex: 1 0 100%;
   color: var(--accent);
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
+}
+
+@media (max-width: 480px) {
+  .report-actions { gap: 8px; }
 }
 
 @page {

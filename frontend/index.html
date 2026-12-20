@@ -279,7 +279,6 @@
         <div class="w-full max-w-[1200px] mx-auto px-4 sm:px-gutter-lg py-gutter-xl flex flex-col gap-gutter-lg">
           <div class="flex items-center justify-between gap-gutter-md">
             <h1 class="font-display text-display-lg-mobile text-light-on-surface" id="reportHeading">Your report</h1>
-            <button class="secondary-button hidden inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-card hover:bg-light-surface-subtle text-light-on-surface border border-light-border-ink rounded-sm shadow-hard-sm font-label text-label-md btn-tactile cursor-pointer" id="toggleSaveCurrentReport" type="button">Save report</button>
           </div>
           <p class="workspace-status text-verified font-mono text-mono-sm m-0 empty:hidden" id="reportStorageStatus" role="status" aria-live="polite"></p>
 
@@ -322,6 +321,7 @@
           <!-- Result View -->
           <section class="result-view hidden flex flex-col gap-gutter-xl" id="resultView">
             <div class="report-actions" role="group" aria-label="Report actions">
+              <button class="secondary-button report-action-button hidden" id="toggleSaveCurrentReport" type="button">Save report</button>
               <button class="secondary-button report-action-button" id="downloadReportButton" type="button">Download PDF</button>
               <button class="secondary-button report-action-button" id="copyShareLinkButton" type="button">Copy share link</button>
               <span class="report-share-status" id="reportShareStatus" role="status" aria-live="polite"></span>
@@ -581,7 +581,7 @@
       <section class="workspace-view hidden view-enter" id="savedView" aria-label="Saved reports">
         <div class="max-w-[920px] mx-auto w-full px-4 sm:px-gutter-lg py-gutter-xl flex flex-col gap-gutter-lg">
           <div class="flex items-center justify-between gap-gutter-md">
-            <h1 class="font-display text-display-lg-mobile text-light-on-surface m-0">Saved reports</h1>
+            <h1 class="font-display text-display-lg-mobile text-light-on-surface m-0">Saved offer reports</h1>
           </div>
 
           <div class="google-prompt hidden bg-light-surface-card border border-light-border-ink border-l-4 border-l-light-primary rounded-sm shadow-hard-sm px-gutter-lg py-gutter-md" id="savedGooglePrompt">

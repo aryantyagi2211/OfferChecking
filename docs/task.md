@@ -296,6 +296,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [x] Gmail picker classifies cleaned email bodies with sender, subject, and attachments; unrelated/application-receipt emails are excluded
 - [x] Extension Job Post [BETA] saved jobs persist locally with complete report payloads, reopen in-popup, and support separate open/remove actions
 - [x] Web and extension reports provide sanitized public share links and print-to-PDF actions; public links render without login
+- [x] Website Report actions keep Save/Unsave, PDF, and share controls in one responsive row; Saved lists contain offer reports only
 
 ---
 
@@ -413,6 +414,7 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [job-post-extract-fix 2026-12-19] Added `mode="job"` LLM/fallback page extraction (`extract_job_from_page`) to `POST /api/extract-offer` in `backend/job_post.py` and `backend/app.py`, wired `readJobPage()` in `extension/popup.js` to strip page noise, and verified `POST /api/analyze-job` + `POST /api/extract-offer` route registration.
 - [saved-jobs-report-export 2026-12-20] Added capped local extension job history with reopen/remove/open-URL actions, plus web report print-to-PDF and summary/link clipboard actions; preserved account sync and existing report hooks.
 - [public-report-sharing 2026-12-20] Added token-based sanitized public report snapshots, no-login share pages, real share-link copying, extension PDF tabs, and regression tests; validated API, syntax, and diff checks.
+- [web-report-actions-saved-filter 2026-12-20] Grouped Save/Unsave, PDF, and share controls in the report action row and filtered job-post reports from the website Saved view; added regression tests.
 
 ---
 

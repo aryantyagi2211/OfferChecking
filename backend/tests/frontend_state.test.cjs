@@ -134,6 +134,7 @@ function makeContext() {
     "normalizeVerdictLevel",
     "verdictPresentation",
     "verdictName",
+    "isJobPostReport",
     "loadReportLists",
     "formatReportDate",
     "connectLiveSteps",
@@ -195,6 +196,91 @@ test("Legacy saved reports receive normalized verdict badges", async () => {
       ["High Risk", "badge high-risk"]
     ]
   );
+});
+
+test("Saved view excludes job-post reports but retains offer reports", async () => {
+  const { context, getElementById } = makeContext();
+  const records = [
+    {
+      id: "job-kind",
+      saved: true,
+      kind: "job",
+      report: { headline: "Job report tagged by kind" }
+    },
+    {
+      id: "job-mode",
+      saved: true,
+      report: { mode: "job", headline: "Job report tagged by mode" }
+    },
+    {
+      id: "job-type",
+      saved: true,
+      report: { type: "job_post", headline: "Job report tagged by type" }
+    },
+    {
+      id: "job-beta",
+      saved: true,
+      report: {
+        headline: "Job report synced from extension",
+        relevance_summary: "Job Post [BETA] · Company: Confirmed"
+      }
+    },
+    {
+      id: "job-payload",
+      saved: true,
+      report: {
+        headline: "Unconverted job report",
+        fit_score: 84,
+        verdict_label: "Worth Applying",
+        signals: {}
+      }
+    },
+    {
+      id: "offer-saved",
+      saved: true,
+      report: {
+        headline: "Offer report",
+        verdict_level: "UNVERIFIED",
+        relevance_score: 84,
+        relevance_summary: "Matches the saved profile"
+      }
+    }
+  ];
+  context.fetch = async () => ({
+    ok: true,
+    json: async () => ({ reports: records, stored: true })
+  });
+
+  const savedList = getElementById("savedList");
+  await context.testApi.loadReportLists(true);
+
+  assert.equal(savedList.children.length, 1);
+  assert.equal(savedList.children[0].children[0].textContent, "Offer report");
+
+  const historyList = getElementById("historyList");
+  await context.testApi.loadReportLists(false);
+  assert.equal(historyList.children.length, records.length);
+});
+
+test("Saved view shows its empty state when only job-post reports are saved", async () => {
+  const { context, getElementById } = makeContext();
+  context.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      reports: [{
+        id: "job-saved",
+        saved: true,
+        report: { relevance_summary: "Job Post [BETA] · Company: Confirmed" }
+      }],
+      stored: true
+    })
+  });
+
+  const savedList = getElementById("savedList");
+  await context.testApi.loadReportLists(true);
+
+  assert.equal(savedList.children.length, 1);
+  assert.equal(savedList.children[0].textContent, "No saved offer reports yet.");
 });
 
 test("Extension verdict labels normalize current and legacy values", () => {
@@ -672,7 +758,7 @@ test("Unsave immediately removes a saved card and updates local state", async ()
   assert.equal(context.localReports[0].saved, false);
   assert.equal(button.textContent, "Save");
   assert.equal(savedList.children.length, 1);
-  assert.equal(savedList.children[0].textContent, "No saved reports yet.");
+  assert.equal(savedList.children[0].textContent, "No saved offer reports yet.");
   finishRequest({
     ok: true,
     status: 200,

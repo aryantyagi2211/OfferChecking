@@ -1512,6 +1512,38 @@ async function saveProfileSection(section) {
   }
 }
 
+function isJobPostReport(record) {
+  const report = record && record.report && typeof record.report === "object"
+    ? record.report
+    : {};
+  const markers = [
+    record && record.kind,
+    record && record.mode,
+    record && record.type,
+    record && record.report_type,
+    report.kind,
+    report.mode,
+    report.type,
+    report.report_type
+  ];
+  if (markers.some(value => (
+    typeof value === "string"
+    && /^job(?:[\s_-]*post)?(?:[\s_-]*report)?$/i.test(value.trim())
+  ))) {
+    return true;
+  }
+
+  const summaries = [record && record.relevance_summary, report.relevance_summary];
+  if (summaries.some(value => (
+    typeof value === "string" && /^\s*job post(?:\s|\[|:|$)/i.test(value)
+  ))) {
+    return true;
+  }
+
+  return ["fit_score", "verdict_label", "signals", "matched_skills", "missing_skills"]
+    .some(field => Object.prototype.hasOwnProperty.call(report, field));
+}
+
 async function loadReportLists(savedOnly = false) {
   const container = document.getElementById(savedOnly ? "savedList" : "historyList");
   container.replaceChildren();
@@ -1535,14 +1567,14 @@ async function loadReportLists(savedOnly = false) {
     for (const record of localRecords) records.set(record.id, record);
   }
   const sorted = [...records.values()]
-    .filter(record => !savedOnly || record.saved)
+    .filter(record => !savedOnly || (record.saved && !isJobPostReport(record)))
     .sort((a, b) =>
     String(b.created_at || "").localeCompare(String(a.created_at || ""))
   );
   if (!sorted.length) {
     const empty = document.createElement("p");
     empty.className = "empty-report-list";
-    empty.textContent = savedOnly ? "No saved reports yet." : "Your checked offers will appear here.";
+    empty.textContent = savedOnly ? "No saved offer reports yet." : "Your checked offers will appear here.";
     container.append(empty);
     return;
   }
@@ -1647,7 +1679,7 @@ async function toggleReportSaved(record, button = null) {
     if (!savedList.querySelector(".report-history-card")) {
       const empty = document.createElement("p");
       empty.className = "empty-report-list";
-      empty.textContent = "No saved reports yet.";
+      empty.textContent = "No saved offer reports yet.";
       savedList.append(empty);
     }
   }
