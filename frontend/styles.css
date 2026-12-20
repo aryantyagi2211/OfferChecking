@@ -997,19 +997,31 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
 
 .report-header {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+.report-header h1 {
+  margin: 0;
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .report-actions {
-  display: none;
-  flex-wrap: wrap;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: flex-end;
+  margin: 0 0 0 auto;
+  width: auto;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   gap: 10px;
 }
-#reportView:has(#resultView:not(.hidden)) .report-actions { display: flex; }
+#reportView:has(#resultView.hidden) .report-actions { display: none; }
 .report-action-button {
   display: inline-flex;
   align-items: center;
@@ -1040,8 +1052,13 @@ details.optional-details[open] .details-chevron { transform: rotate(180deg); }
 }
 #reportView:has(#resultView:not(.hidden)) #reportShareStatus:not(:empty) { display: block; }
 
-@media (max-width: 480px) {
-  .report-actions { gap: 8px; }
+@media (max-width: 720px) {
+  .report-header { flex-wrap: wrap; }
+  .report-actions {
+    width: 100%;
+    margin: 0;
+    flex-wrap: wrap;
+  }
 }
 
 @page {
