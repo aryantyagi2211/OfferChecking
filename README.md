@@ -12,17 +12,40 @@
 2. Add `chrome-extension://<ID>` to Render's `CHROME_EXTENSION_ORIGINS` setting (setup details are in the guide).
 3. Open the [live OfferCheck app](https://offercheck-lfok.onrender.com/) to sign in and review saved reports.
 
-### Popup preview
+## Screenshots
+
+These are the v2 screenshot paths. Add the PNG files after capturing the current website and extension UI.
+
+### Website
 
 <table>
   <tr>
-    <td align="center"><strong>Input</strong><br><img src="docs/extension-screenshots/popup-input.png" width="260" alt="OfferCheck extension input view with Read page, Capture screen, and Clear actions"></td>
-    <td align="center"><strong>Live report</strong><br><img src="docs/extension-screenshots/popup-report-ask-to-confirm.png" width="260" alt="OfferCheck extension Ask to Confirm report with evidence, Save, and Copy summary actions"></td>
-    <td align="center"><strong>Not an offer</strong><br><img src="docs/extension-screenshots/popup-not-an-offer.png" width="260" alt="OfferCheck extension Not an offer letter information card"></td>
+    <td align="center"><strong>Home</strong><br><img src="screenshots/web/home.png" width="100%" alt="OfferCheck website home screen"></td>
+    <td align="center"><strong>Report</strong><br><img src="screenshots/web/report.png" width="100%" alt="OfferCheck report with inline Save or Unsave, Download PDF, and Copy share link actions"></td>
+    <td align="center"><strong>Public share</strong><br><img src="screenshots/web/share.png" width="100%" alt="OfferCheck public shared report page"></td>
   </tr>
 </table>
 
-The report badge displays **Verified**, **Ask to Confirm**, or **High Risk** as appropriate; the screenshot shows an **Ask to Confirm** example with **Save** and **Copy summary**. These are illustrative demo screens, not claims about a real employer.
+### Chrome extension
+
+<table>
+  <tr>
+    <td align="center"><strong>Input</strong><br><img src="screenshots/extension/input.png" width="260" alt="OfferCheck extension input view"></td>
+    <td align="center"><strong>Job Post Check [BETA]</strong><br><img src="screenshots/extension/job-report.png" width="260" alt="OfferCheck extension Job Post Check report"></td>
+    <td align="center"><strong>Saved jobs</strong><br><img src="screenshots/extension/saved-jobs.png" width="260" alt="OfferCheck extension Saved Jobs drawer"></td>
+  </tr>
+</table>
+
+The web report shows the current inline action row; extension screenshots cover the input, Job Post Check [BETA], and Saved Jobs drawer.
+
+## Repository layout
+
+- `backend/` — FastAPI app, storage, analysis helpers, and tests.
+- `frontend/` — Neo-Retro web app and public share page.
+- `extension/` — Manifest V3 Chrome extension.
+- `docs/` — handoff, task tracking, prompts, and project notes.
+- `screenshots/web/` and `screenshots/extension/` — v2 website and extension screenshots.
+- `assets/` — pitch-deck slide images referenced below.
 
 ## The problem
 

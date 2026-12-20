@@ -297,6 +297,8 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [x] Extension Job Post [BETA] saved jobs persist locally with complete report payloads, reopen in-popup, and support separate open/remove actions
 - [x] Web and extension reports provide sanitized public share links and print-to-PDF actions; public links render without login
 - [x] Website Report header keeps its title and Save/Unsave, PDF, and share controls in one desktop row with mobile wrapping; Saved lists contain offer reports only
+- [x] Replace outdated screenshots with clean v2 paths and update README screenshot/layout references
+- [x] Capture the six v2 website and extension screenshots at 2x scale using sanitized synthetic report data
 
 ---
 
@@ -417,6 +419,8 @@ Do NOT build: accounts/login, database history, multi-agent orchestration, socia
 - [web-report-actions-saved-filter 2026-12-20] Grouped Save/Unsave, PDF, and share controls in the report action row and filtered job-post reports from the website Saved view; added regression tests.
 - [report-header-alignment 2026-12-20] Moved the existing report action group beside the title in a wrapping flex header; kept action IDs and visibility tied to report results.
 - [report-header-nowrap 2026-12-20] Kept the Report title and action group on one desktop line with a nowrap flex row and mobile wrapping.
+- [repo-screenshot-refresh 2026-12-21] Removed outdated screenshots and local caches, switched README to six v2 screenshot paths, and organized screenshots under web/ and extension/.
+- [screenshot-capture] Generated the six v2 screenshots at 2x scale; the homepage used the live app and report/share captures used sanitized synthetic data.
 
 ---
 
