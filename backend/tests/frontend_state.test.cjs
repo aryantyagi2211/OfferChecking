@@ -198,7 +198,7 @@ test("Legacy saved reports receive normalized verdict badges", async () => {
   );
 });
 
-test("Saved view excludes job-post reports but retains offer reports", async () => {
+test("History and Saved views exclude job-post reports but retain offer reports", async () => {
   const { context, getElementById } = makeContext();
   const records = [
     {
@@ -259,10 +259,11 @@ test("Saved view excludes job-post reports but retains offer reports", async () 
 
   const historyList = getElementById("historyList");
   await context.testApi.loadReportLists(false);
-  assert.equal(historyList.children.length, records.length);
+  assert.equal(historyList.children.length, 1);
+  assert.equal(historyList.children[0].children[0].textContent, "Offer report");
 });
 
-test("Saved view shows its empty state when only job-post reports are saved", async () => {
+test("History and Saved views show empty states when only job-post reports exist", async () => {
   const { context, getElementById } = makeContext();
   context.fetch = async () => ({
     ok: true,
@@ -281,6 +282,11 @@ test("Saved view shows its empty state when only job-post reports are saved", as
 
   assert.equal(savedList.children.length, 1);
   assert.equal(savedList.children[0].textContent, "No saved offer reports yet.");
+
+  const historyList = getElementById("historyList");
+  await context.testApi.loadReportLists(false);
+  assert.equal(historyList.children.length, 1);
+  assert.equal(historyList.children[0].textContent, "Your checked offers will appear here.");
 });
 
 test("Extension verdict labels normalize current and legacy values", () => {

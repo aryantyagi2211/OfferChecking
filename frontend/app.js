@@ -1567,7 +1567,7 @@ async function loadReportLists(savedOnly = false) {
     for (const record of localRecords) records.set(record.id, record);
   }
   const sorted = [...records.values()]
-    .filter(record => !savedOnly || (record.saved && !isJobPostReport(record)))
+    .filter(record => !isJobPostReport(record) && (!savedOnly || record.saved))
     .sort((a, b) =>
     String(b.created_at || "").localeCompare(String(a.created_at || ""))
   );
